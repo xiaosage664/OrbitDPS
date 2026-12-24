@@ -33,25 +33,9 @@ public partial class MainWindow : Window
     bool busy, simulate;
     double lobbyHeight;
     CancellationTokenSource? cts;
-#if UNIFIED
     const string SettingsFile = "orbit-settings.txt";
     string SavedDomain => "";
     bool Hosting => owner != null;
-#elif LOCAL_HOST
-    Room? room;
-    Server? server;
-    string domain = "";
-    readonly HostLobby hostLobby = new();
-    readonly HostControls admin = new();
-    readonly HostHealth health = new();
-    bool Hosting => room != null;
-    const string SettingsFile = "settings.txt";
-    string SavedDomain => HostCheck.Normalize(hostLobby.Domain.Text);
-#else
-    bool Hosting => false;
-    const string SettingsFile = "member-settings.txt";
-    string SavedDomain => "";
-#endif
     readonly Dictionary<string, Client> clients = new();
     readonly List<Tail> tails = new();
     readonly HashSet<string> mine = new(StringComparer.OrdinalIgnoreCase);
@@ -84,9 +68,6 @@ public partial class MainWindow : Window
     }
     void SaveCurrent()
     {
-#if LOCAL_HOST
-        if (room != null) { Archive(room.Snapshot()); return; }
-#endif
         Archive(CurrentView() ?? last);
     }
     Board? last;
@@ -110,15 +91,12 @@ public partial class MainWindow : Window
         try
         {
             string[] lines = File.ReadAllLines(Path.Combine(local, SettingsFile));
-#if LOCAL_HOST
-            hostLobby.Domain.Text = HostCheck.Normalize(lines[0]);
-#endif
-            if (double.TryParse(lines[1], out double level) && double.IsFinite(level))
+            if (lines.Length >= 2 && double.TryParse(lines[1], out double level) && double.IsFinite(level))
                 BackgroundLevel.Value = Math.Clamp(level, 0.35, 1);
             // v0.7.2 and earlier stored the save flag in the fourth line.
             AutoSave.IsChecked = lines.Length < 3 || lines[lines.Length >= 4 ? 3 : 2] != "False";
         }
-        catch { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         LoadCompactPreferences();
     }
 
@@ -127,29 +105,12 @@ public partial class MainWindow : Window
         InitializeComponent();
         SetupBackground();
         TrendHost.Content = chart;
-#if UNIFIED
         if (Environment.ProcessPath is string exe)
         {
             try { tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(exe) ?? tray.Icon; }
             catch (Exception ex) when (ex is ArgumentException or IOException or System.ComponentModel.Win32Exception) { }
         }
         SetupUnified();
-#elif MEMBER
-        Edition.Text = "队员版";
-        Height = 470;
-#else
-        Edition.Text = "房主版";
-        Height = 590;
-        HostSlot.Content = hostLobby;
-        hostLobby.Domain.Text = HostCheck.Preset;
-        hostLobby.Create.Click += Host;
-        admin.Go.Click += GoClick;
-        admin.Finish.Click += EndClick;
-        admin.Reset.Click += ResetClick;
-        admin.Copy.Click += CopyClick;
-        admin.Rotate.Click += RotateClick;
-        health.Recheck.Click += CheckClick;
-#endif
         Title += " · " + Edition.Text;
         tray.Text = Title + " · 双击返回主界面";
         tray.DoubleClick += (_, _) => Dispatcher.Invoke(() => { WindowState = WindowState.Normal; SetCompact(false); Show(); Activate(); });
@@ -171,11 +132,7 @@ public partial class MainWindow : Window
         timer.Tick += (_, _) => Tick(); timer.Start();
         Closing += (_, e) =>
         {
-#if UNIFIED
             if (!CanCloseUnified()) { e.Cancel = true; return; }
-#else
-            if (Hosting && !Confirm("关闭程序将断开所有队员。继续关闭？")) { e.Cancel = true; return; }
-#endif
             if (compact) SaveCompactPreferences(true);
             if (handle != IntPtr.Zero)
             {
@@ -184,7 +141,7 @@ public partial class MainWindow : Window
                     SaveCurrent();
                     SaveWindowSettings();
                 }
-                catch { }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
             timer.Stop(); tray.Dispose(); cts?.Cancel();
         };
@@ -217,9 +174,7 @@ public partial class MainWindow : Window
     }
     void Refresh(object s, RoutedEventArgs e)
     {
-#if UNIFIED
         if (demo) { LoadDemo(); return; }
-#endif
         var keep = Pilots.SelectedItems.Cast<Pilot>().Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         Pilots.Items.Clear();
         try
@@ -258,13 +213,8 @@ public partial class MainWindow : Window
         lobbyHeight = Height;
         Height = Math.Max(Hosting ? 690 : 640, Height);
         onlyMine = false; Filter.Content = "只看本机";
-#if UNIFIED
         UpdateRole();
         admin.IsEnabled = false;
-#elif LOCAL_HOST
-        HealthSlot.Content = Hosting ? health : null;
-        ControlSlot.Content = Hosting ? admin : null;
-#endif
         fullMotion.Clear(); miniMotion.Clear();
         trends.Clear();
         last = null; Lobby.Visibility = Visibility.Collapsed; Panel.Visibility = Visibility.Visible;
@@ -272,51 +222,12 @@ public partial class MainWindow : Window
         if (resumeCompact) SetCompact(true);
     }
     async void Join(object s, RoutedEventArgs e) => await Enter(false);
-#if LOCAL_HOST
-    async void CheckClick(object s, RoutedEventArgs e) => await CheckRoom();
-    async Task CheckRoom()
-    {
-        if (server is not { } current || cts == null) return;
-        var token = cts.Token;
-        health.Recheck.IsEnabled = false;
-        health.Report.Foreground = Dim;
-        health.Report.Text = "检查本机房间…";
-        var result = await HostCheck.Probe(HostCheck.Endpoint("", current.Port), current, token);
-        if (current != server) return;
-        if (result.Success && domain != "")
-        {
-            health.Report.Text = "本机正常 · 正在核对公网入口…";
-            result = await HostCheck.Probe(HostCheck.Endpoint(domain), current, token);
-            if (current != server) return;
-        }
-        health.Report.Foreground = result.Success ? Ice : Brushes.Orange;
-        health.Report.Text = $"{DateTime.Now:HH:mm:ss}  {result.Message}";
-        health.Recheck.IsEnabled = true;
-    }
-    async void Host(object s, RoutedEventArgs e) => await Enter(true);
-    long renderedAt;
-    async Task Simulate(Action<Hit> emit, CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            await Task.Delay(1000, ct);
-            emit(new(Room.Utc(), Random.Shared.Next(350, 2400)));
-        }
-    }
-#endif
     async Task Enter(bool host, bool sim = false, int port = 18765)
     {
         if (busy) return;
         var selected = Pilots.SelectedItems.Cast<Pilot>().DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToArray();
-#if UNIFIED
         if (publicRoot != null && !ApplyHost()) return;
         sim = demo;
-#elif MEMBER
-        if (host || sim) throw new InvalidOperationException("队员版仅支持加入房间");
-#else
-        if (sim && !host && !Link.Text.Trim().StartsWith($"ws://127.0.0.1:{port}/fleet#")) { Status.Text = "模拟队员只允许使用本机邀请"; return; }
-        if (sim) selected = [new Pilot("SIM-" + Guid.NewGuid().ToString("N")[..6], "")];
-#endif
         if (selected.Length is 0 or > 256) { Status.Text = "请选择 1 至 256 个参战角色"; return; }
         busy = true; Lobby.IsEnabled = false;
         try
@@ -331,79 +242,34 @@ public partial class MainWindow : Window
             }
             archive = sim ? null : new BattleHistory(HistoryFolder);
             cts = new();
-#if LOCAL_HOST
-            if (host)
-            {
-                renderedAt = 0;
-                domain = sim ? "" : HostCheck.Normalize(hostLobby.Domain.Text);
-                if (!sim) hostLobby.Domain.Text = domain;
-                room = new(); server = new(room);
-                await server.Start(port);
-            }
-#endif
-#if UNIFIED
             var uri = await PrepareRoom(host);
-#else
-            var uri = host ? null : Client.Address(Link.Text);
-#endif
             var rotation = new LogRotation();
             foreach (var p in selected)
             {
                 Action<Hit> send;
-#if LOCAL_HOST
-                if (room is { } activeRoom)
-                {
-                    var member = activeRoom.Join(activeRoom.Invite, p.Name, Room.Key()) ?? throw new FormatException($"角色无法入房 · {p.Name}");
-                    int current = 0; long seq = 0;
-                    send = h =>
-                    {
-                        var round = activeRoom.Round;
-                        if (current != round) { current = round; seq = 0; }
-                        activeRoom.Apply(member, member.Generation, new(round, ++seq, [h]));
-                    };
-                }
-                else
-#endif
                 {
                     string key = uri!.Host + "|" + p.Name;
                     if (!ids.TryGetValue(key, out var id)) ids[key] = id = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
                     var client = new Client(p.Name, id);
                     clients.Add(p.Name, client);
-#if UNIFIED
                     client.Agent = agent;
                     Observe(client.RunWithInvite(() => owner?.InviteUri ?? uri, cts.Token), cts.Token, p.Name);
-#else
-                    Observe(client.Run(uri, cts.Token), cts.Token, p.Name);
-#endif
                     send = client.Add;
                 }
-#if LOCAL_HOST || UNIFIED
                 if (sim) { Observe(Simulate(send, cts.Token), cts.Token, p.Name); continue; }
-#endif
                 var tail = new Tail(p.File, p.Name, rotation);
                 tails.Add(tail);
                 Observe(tail.Run(send, cts.Token), cts.Token, p.Name);
             }
-#if UNIFIED
             await WaitForAdmission();
             if (Hosting) Backup();
             Link.Clear();
-#endif
             ShowBoard();
-#if UNIFIED
             if (CurrentView() is { } initial) Render(initial);
-#else
-            Tick();
-#endif
-#if LOCAL_HOST
-            if (host) _ = CheckRoom();
-#endif
         }
         catch (Exception ex)
         {
-#if UNIFIED
             if (ex is RoomSession.Revoked && restoring != null) DeleteRecord(restoring.Id);
-#endif
             await Clear();
             Status.Text = ex is IOException ? "端口占用或日志无法打开，请检查。" : ex.Message;
         }
@@ -418,48 +284,20 @@ public partial class MainWindow : Window
         SetCompact(false);
         SaveCurrent(); archive = null;
         cts?.Cancel(); clients.Clear(); tails.Clear(); last = null;
-#if UNIFIED
         await ReleaseOwner();
         Edition.Text = EditionName;
         ControlSlot.Content = HealthSlot.Content = null;
         RefreshRecovery();
-#elif LOCAL_HOST
-        room = null;
-        if (server is { } srv) { server = null; await srv.DisposeAsync(); }
-#else
-        await Task.CompletedTask;
-#endif
         if (lobbyHeight > 0) Height = lobbyHeight;
         Rows.Children.Clear(); Self.Content = null; Total.Text = Personal.Text = Summary.Text = Clock.Text = State.Text = "";
         Panel.Visibility = Visibility.Collapsed; Lobby.Visibility = Visibility.Visible; Status.Text = historyError == "" ? "已离开房间" : historyError;
     }
     async void Leave(object s, RoutedEventArgs e)
     {
-#if UNIFIED
         if (commandBusy) return;
-#endif
         if (busy || Hosting && !Confirm("离开后所有队员将断开。确认离开？")) return;
         busy = true; await Clear(); busy = false;
     }
-#if LOCAL_HOST
-    void GoClick(object s, RoutedEventArgs e)
-    {
-        room?.Control(last?.State switch { Phase.Paused => "resume", Phase.Running => "pause", _ => "start" });
-        if (room != null) Render(room.Snapshot());
-    }
-    void EndClick(object s, RoutedEventArgs e) { if (Confirm("结束本场并保留最终榜？") && room?.Control("end") == true) Render(room.Snapshot()); }
-    void ResetClick(object s, RoutedEventArgs e) { if (Confirm("清空本场统计并准备下一场？") && room != null) { SaveCurrent(); room.Control("reset"); Render(room.Snapshot()); } }
-    void CopyClick(object s, RoutedEventArgs e)
-    {
-        try
-        {
-            Clipboard.SetText(HostCheck.Endpoint(domain).AbsoluteUri + "#" + room!.Invite);
-            MessageBox.Show(this, domain == "" ? "已复制本机测试邀请，外网不可用。" : "邀请已复制。请仅发给可信队员。", "Orbit");
-        }
-        catch { MessageBox.Show(this, "复制失败，请重试。"); }
-    }
-    void RotateClick(object s, RoutedEventArgs e) { if (Confirm("旧邀请将失效。已在线队员重连需使用新邀请。")) { room?.Rotate(); CopyClick(s, e); } }
-#endif
     bool repairs;
     string Metric => repairs ? "RPS" : "DPS";
     string AmountLabel => repairs ? "累计维修" : "累计伤害";
@@ -494,7 +332,6 @@ public partial class MainWindow : Window
     }
     void Tick()
     {
-#if UNIFIED
         if (busy) return;
         if (clients.Count > 0 && !commandBusy) SyncRole();
         if (!commandBusy && clients.Count > 0 && clients.Values.All(c => c.Rejected))
@@ -502,7 +339,6 @@ public partial class MainWindow : Window
             ReturnToLobby();
             return;
         }
-#endif
         if (Hosting || clients.Count > 0)
         {
             var ms = clients.Values.Select(c => c.CurrentLatency).DefaultIfEmpty(-1).Max();
@@ -512,20 +348,13 @@ public partial class MainWindow : Window
             var issue = clients.FirstOrDefault(p => p.Value.Status != "已连接");
             string connection = $"已连接 {clients.Values.Count(c => c.Connected)}/{clients.Count}";
             if (issue.Value != null) connection += $" · {issue.Key} · {issue.Value.Status}";
-#if UNIFIED
             connection = (Hosting ? "房主 · " + owner!.Id[..8].ToUpperInvariant() : "队员") + " · " + connection;
             if (DateTime.UtcNow < noticeUntil) connection = notice;
-#elif LOCAL_HOST
-            if (Hosting) connection = domain == "" ? "房主 · 本机测试" : "房主 · " + domain;
-#endif
             if (tails.Any(t => t.WaitingForLog)) connection += " · 日志暂时不可读，重试中";
             var unknown = tails.Sum(t => t.Unknown);
             Status.Text = failure != "" ? failure : historyError != "" ? historyError :
                 connection + (simulate ? " · 模拟数据" : "") + (unknown > 0 ? $" · 未识别 {unknown} 条" : "");
         }
-#if LOCAL_HOST
-        if (room != null && Room.Utc() != renderedAt) { renderedAt = Room.Utc(); Render(room.Snapshot()); }
-#endif
         if (CurrentView() is { } v && v != last) Render(v);
     }
     static SolidColorBrush Brush(string hex)
@@ -570,13 +399,9 @@ public partial class MainWindow : Window
         State.Foreground = b.State == Phase.Running ? Ice : Dim;
         Clock.Text = TimeSpan.FromSeconds(b.Seconds).ToString(@"hh\:mm\:ss");
         State.Text = new[] { "准备中", "交战中", "已暂停", "已结束" }[(int)b.State] + $"  ·  {b.Rows.Count(x => x.Online)}/{b.Rows.Length} 在线";
-#if UNIFIED
         admin.IsEnabled = Hosting && !commandBusy;
-#endif
-#if LOCAL_HOST || UNIFIED
         admin.Go.Content = b.State == Phase.Running ? "暂停" : b.State == Phase.Paused ? "继续" : "开始";
         admin.Go.IsEnabled = b.State != Phase.Ended; admin.Finish.IsEnabled = b.State is Phase.Running or Phase.Paused;
-#endif
         Live.Content = SortLabel(0, "实时");
         Avg.Content = SortLabel(1, "平均");
         Sum.Content = SortLabel(2, AmountLabel);

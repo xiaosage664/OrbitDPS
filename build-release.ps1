@@ -1,11 +1,13 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$d = 'out/v1.0.0'
+$tag = (Get-Content -Raw -LiteralPath "$PSScriptRoot/VERSION").Trim()
+if ($tag -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid VERSION' }
+$d = "out/v$tag"
 $package = "$d/Package"
 $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\Bin\makensis.exe'
 if (!(Test-Path $nsis)) { throw 'Install NSIS 3.x first.' }
 if (Test-Path $package) { throw "Use a fresh output directory. Archive existing $package before rebuilding." }
-if ((Get-Item "$d/Client/Orbit.exe").VersionInfo.ProductVersion -ne '1.0.0') { throw 'Build v1.0.0 first.' }
+if ((Get-Item "$d/Client/Orbit.exe").VersionInfo.ProductVersion -ne $tag -or (Get-Item "$d/Server/OrbitServer.exe").VersionInfo.ProductVersion -ne $tag) { throw "Build v$tag first." }
 $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } elseif (Test-Path '.tmp/.nuget/packages') { '.tmp/.nuget/packages' } else { "$HOME/.nuget/packages" }
 function Copy-OrbitRuntime([string]$folder,[string]$dest) {
     $source = (Resolve-Path "$d/$folder").Path
@@ -33,8 +35,8 @@ function Copy-OrbitRuntime([string]$folder,[string]$dest) {
         }
     }
 }
-$client = "$package/Client/Orbit-1.0.0"
-$local = "$package/Local/Orbit-1.0.0"
+$client = "$package/Client/Orbit-$tag"
+$local = "$package/Local/Orbit-$tag"
 Copy-OrbitRuntime Client $client
 New-Item "$client/Client/server.txt" -ItemType File | Out-Null
 Copy-Item LICENSE,Unified/Public.cmd,Manual.html -Destination $client
@@ -51,11 +53,11 @@ $remove += foreach ($dir in (Get-ChildItem $base -Recurse -Directory | Sort-Obje
     'RMDir "$INSTDIR\' + [IO.Path]::GetRelativePath($base,$dir.FullName) + '"'
 }
 Set-Content "$package/remove.nsh" $remove -Encoding utf8BOM
-$compiler = Start-Process -FilePath $nsis -ArgumentList '/V3','/INPUTCHARSET','UTF8','Installer\Orbit.nsi' -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput "$d/nsis.log" -RedirectStandardError "$d/nsis-error.log"
+$compiler = Start-Process -FilePath $nsis -ArgumentList '/V3',"/DORBIT_VERSION=$tag",'/INPUTCHARSET','UTF8','Installer\Orbit.nsi' -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput "$d/nsis.log" -RedirectStandardError "$d/nsis-error.log"
 if ($compiler.ExitCode) {Get-Content "$d/nsis.log","$d/nsis-error.log" -Tail 8;throw 'NSIS failed'}
 foreach ($edition in 'Client','Local') {
-    [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "$package/$edition").Path, (Join-Path (Resolve-Path $d).Path "Orbit-$edition-v1.0.0-win-x64.zip"))
+    [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "$package/$edition").Path, (Join-Path (Resolve-Path $d).Path "Orbit-$edition-v$tag-win-x64.zip"))
 }
-$hashes = Get-ChildItem "$d/Orbit-*-v1.0.0-*" -File | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name }
+$hashes = Get-ChildItem "$d/Orbit-*-v$tag-*" -File | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name }
 Set-Content "$d/SHA256.txt" $hashes -Encoding ascii
 $hashes

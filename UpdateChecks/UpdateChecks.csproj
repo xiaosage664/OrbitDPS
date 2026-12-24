@@ -6,6 +6,6 @@
     <Version>0.9.6</Version>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Unified/ReleaseFeed.cs;../Unified/UpdateStore.cs"/>
+    <Compile Include="../Unified/ReleaseFeed.cs;../Unified/UpdateStore.cs;../Unified/UpdateCache.cs"/>
   </ItemGroup>
 </Project>

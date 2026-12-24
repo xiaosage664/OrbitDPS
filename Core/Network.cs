@@ -40,21 +40,21 @@ public sealed class Server(Room room, bool probeOnly = false) : IAsyncDisposable
         {
             var greeting = await Wire.Read(ws, ct, 1024);
             onReceived?.Invoke(greeting.Length);
-            var h = JsonSerializer.Deserialize<Hello>(greeting)!;
+            var h = JsonSerializer.Deserialize<Hello>(greeting);
             if (h is { Key: "", Name: "", Id.Length: 32 })
             {
                 bool matched = probe?.Invoke(h.Id) == true;
                 await Wire.Send(ws, [matched ? (byte)1 : (byte)0], ct);
                 return;
             }
-            if (h is { WireVersion: 2, Key.Length: 48, Name.Length: > 0 and <= 48, Id.Length: 48 })
+            if (h is { WireVersion: Endpoints.WireVersion, Key.Length: 48, Name.Length: > 0 and <= 48, Id.Length: 48 })
                 target = resolve(h.Key);
             async Task Reject()
             {
                 if (admitFailure?.Invoke() == false) await Task.Delay(1500, ct);
                 await Wire.Send(ws, [0], ct);
             }
-            if (target == null) { await Reject(); return; }
+            if (h == null || target == null) { await Reject(); return; }
             lock (target)
             {
                 p = target.Join(h.Key, h.Name, h.Id, h.Agent);
@@ -94,7 +94,7 @@ public sealed class Server(Room room, bool probeOnly = false) : IAsyncDisposable
                 await Task.Delay(b.State == Phase.Running ? 150 : 420, ct);
             }
         }
-        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException or InvalidDataException or JsonException or NullReferenceException) { }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException or InvalidDataException or JsonException) { }
         finally { if (p != null) target!.Leave(p, gen); }
     }
     public async ValueTask DisposeAsync()

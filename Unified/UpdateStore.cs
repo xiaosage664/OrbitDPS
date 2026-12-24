@@ -4,7 +4,7 @@ namespace App;
 
 // Keep the original Client directory as the permanent launcher and fallback.
 // No running executable, configuration or history file is replaced.
-internal sealed class UpdateStore(string root)
+internal sealed partial class UpdateStore(string root)
 {
     const string ReadyKey = "ORBIT_UPDATE_READY";
     public static UpdateStore Installed()
@@ -79,8 +79,7 @@ internal sealed class UpdateStore(string root)
     internal async Task Install(ReleaseFeed feed, ClientRelease release, IProgress<int> progress,
         CancellationToken token, Func<string,Task<bool>> launch)
     {
-        Directory.CreateDirectory(Slots);
-        using var guard = new FileStream(Path.Combine(Slots, "install.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        using var guard = Guard();
         if (release.Version <= ReleaseFeed.Current || Selected(out _) >= release.Version)
             throw new InvalidDataException("已安装相同或更高版本，请重新启动。");
         var name = $"v{release.Version}-{Guid.NewGuid():N}";
@@ -92,10 +91,15 @@ internal sealed class UpdateStore(string root)
             await feed.Download(release, zip, progress, token);
             progress.Report(101);
             await Task.Run(() => ReleaseFeed.Extract(zip, folder, release.Version, token), token);
+            var inventory = Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
+                .Select(file => Path.GetRelativePath(folder, file)).ToArray();
+            File.WriteAllLines(Path.Combine(folder, Inventory), inventory);
             File.WriteAllText(marker, name);
             token.ThrowIfCancellationRequested();
             if (!await launch(Path.Combine(folder, "Orbit.exe")))
                 throw new InvalidDataException("未确认新版启动，已保留原启动入口。");
+            if (Marker(Active) is string prior) ReplaceMarker(Previous, prior);
+            else File.Delete(Previous);
             File.Move(marker, Active, true);
             committed = true;
         }

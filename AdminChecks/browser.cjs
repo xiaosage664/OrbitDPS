@@ -1,5 +1,5 @@
 const {chromium}=require('playwright-core'),cp=require('child_process'),assert=require('assert/strict'),path=require('path');
-const out=path.resolve('out/v1.0.0');
+const out=path.resolve('out/v'+require('fs').readFileSync('VERSION','utf8').trim());
 const server=cp.spawn(path.join(out,'Server/OrbitServer.exe'),['--admin-demo','--port','0','--stop-on-stdin'],{windowsHide:true});
 server.stderr.pipe(process.stderr);
 let timer=setTimeout(()=>{server.kill();process.exit(2)},50000);

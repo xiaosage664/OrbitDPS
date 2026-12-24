@@ -3,6 +3,8 @@
 set -euo pipefail
 umask 077
 cd -- "$(dirname -- "$0")"
+release=$(cat VERSION)
+[[ $release =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION"; exit 1; }
 die() { echo "$*" >&2; exit 1; }
 [[ $EUID == 0 ]] || die 'Run with sudo bash admin.sh'
 etc=/etc/orbitdps
@@ -98,6 +100,6 @@ sleep 3
 systemctl is-active --quiet orbitdps
 systemctl is-active --quiet orbitproxy
 curl --noproxy '*' -fsS --max-time 6 http://127.0.0.1:18769/monitor/data -o "$save/health.json"
-grep -q '"version":"1.0.0"' "$save/health.json"
+grep -Fq "\"version\":\"$release\"" "$save/health.json"
 trap - ERR
 echo "Orbit admin $action OK"

@@ -14,12 +14,19 @@ public partial class MainWindow
     [STAThread]
     public static void Main(string[] args)
     {
-#if UNIFIED
+        if (args is ["--uninstall-updates"])
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            if (dir.Name != "Client" || dir.Parent == null || !File.Exists(Path.Combine(dir.Parent.FullName, "OrbitDPS.install")))
+            { Environment.ExitCode = 2; return; }
+            try { UpdateStore.Installed().Cleanup(uninstall: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Environment.ExitCode = 1; }
+            return;
+        }
         if (args is ["--public"] && UpdateStore.Installed().Forward()) return;
-#endif
+        using var lease = args is ["--public"] ? UpdateStore.Installed().RunningLease() : null;
         var app = new Application();
         var window = new MainWindow();
-#if UNIFIED
         if (args is ["--public"])
         {
             window.ConfigurePublic(UpdateStore.Installed().Defaults);
@@ -31,7 +38,6 @@ public partial class MainWindow
             window.RunUnifiedTest(app, serverPath, output);
             return;
         }
-#endif
         if (args.Length == 2 && args[0] == "--preview")
         {
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -184,51 +190,6 @@ public partial class MainWindow
             if (!ok) Environment.ExitCode = 1;
             window.tray.Dispose(); app.Shutdown(); return;
         }
-#if LOCAL_HOST
-        if (args.Length == 2 && args[0] == "--local-check")
-        {
-            app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            app.Startup += async (_, _) =>
-            {
-                var peer = new MainWindow();
-                try
-                {
-                    await TestMultiple(window, peer, args[1]);
-                    await window.Enter(true, true, 0);
-                    int testPort = window.server!.Port;
-                    peer.Link.Text = $"ws://127.0.0.1:{testPort}/fleet#" + window.room!.Invite;
-                    await peer.Enter(false, true, testPort);
-                    window.GoClick(window, new());
-                    await Task.Delay(4200);
-                    peer.Tick();
-                    if (peer.last?.Rows.Length != 2 || peer.last.Rows.Any(x => x.Total == 0)) throw new Exception("Sync failed");
-                    if (!window.health.Report.Text.Contains("本机房间正常")) throw new Exception("Host check failed");
-                    window.Save(args[1] + "-host.png");
-                    window.SetCompact(true);
-                    var start = window.last!.Seconds;
-                    await Task.Delay(1800);
-                    if (window.Width != 306 || window.Height != 345 || window.last.Seconds <= start ||
-                        window.MiniTotal.Text != window.last.Rows.Sum(x => x.Live).ToString("N0"))
-                        throw new Exception("Compact refresh failed");
-                    window.BackToBoard.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                    window.GoClick(window, new());
-                    await Task.Delay(1900);
-                    if (peer.last!.State != Fleet.Phase.Paused) throw new Exception("Pause failed");
-                    long value = peer.last.Rows.Sum(x => x.Total);
-                    await Task.Delay(1600);
-                    if (peer.last.Rows.Sum(x => x.Total) != value) throw new Exception("Pause leaked");
-                    window.GoClick(window, new());
-                    await Task.Delay(3200);
-                    if (peer.last.Rows.Sum(x => x.Total) <= value) throw new Exception("Resume failed");
-                    await peer.Clear(); await window.Clear();
-                    File.WriteAllText(args[1] + "-check.txt", "PASS four character logs / local filter / history / two WPF instances / room / pause / resume");
-                }
-                catch (Exception ex) { File.WriteAllText(args[1] + "-check.txt", ex.ToString()); Environment.ExitCode = 1; }
-                finally { peer.tray.Dispose(); window.tray.Dispose(); app.Shutdown(); }
-            };
-            app.Run(); return;
-        }
-#endif
         app.Run(window);
     }
     static void TestLayoutRestore(string output)
@@ -282,61 +243,6 @@ public partial class MainWindow
             dir.Delete();
         }
     }
-#if LOCAL_HOST
-    static async Task TestMultiple(MainWindow host, MainWindow peer, string output)
-    {
-        var dir = Directory.CreateTempSubdirectory("OrbitTest-").FullName;
-        host.local = Path.Combine(dir, "host");
-        peer.local = Path.Combine(dir, "peer");
-        host.hostLobby.Domain.Clear();
-        var names = new[] { "Nova", "Orion", "Vega", "Echo" };
-        for (int i = 0; i < names.Length; i++)
-        {
-            var owner = i < 2 ? host : peer;
-            var pilot = new Pilot(names[i], Path.Combine(dir, $"{i}.txt"));
-            File.WriteAllText(pilot.File, (i % 2 == 0 ? "收听者: " : "Listener: ") + pilot.Name + "\n");
-            owner.Pilots.Items.Add(pilot);
-            owner.Pilots.SelectedItems.Add(pilot);
-        }
-        await host.Enter(true, false, 0);
-        peer.Link.Text = $"ws://127.0.0.1:{host.server!.Port}/fleet#{host.room!.Invite}";
-        await peer.Enter(false);
-        host.GoClick(host, new());
-        for (int i = 0; i < names.Length; i++)
-        {
-            var kind = i % 2 == 0 ? "对 目标 - 鱼雷 - 命中" : "to Example - Laser - Hits";
-            File.AppendAllText(Path.Combine(dir, $"{i}.txt"), $"[ {DateTime.UtcNow:yyyy.MM.dd HH:mm:ss} ] (combat) {(i+1)*900} {kind}\n");
-        }
-        await Task.Delay(3500);
-        host.Tick(); peer.Tick();
-        foreach (var w in new[] {host, peer})
-        {
-            if (w.last?.Rows.Length != 4 || w.last.Rows.Any(r => r.Total != (Array.IndexOf(names, r.Name) + 1)*900))
-                throw new Exception("Multi-pilot scoring mismatch");
-            w.FilterClick(w, new());
-            if (w.Rows.Children.Count != 2) throw new Exception("Local filter mismatch");
-        }
-        if (host.Personal.Text != "90" || peer.Personal.Text != "210" ||
-            ((Line)host.Rows.Children[0]).Rank != 3 || ((Line)peer.Rows.Children[0]).Rank != 1)
-            throw new Exception("Local DPS or original rank mismatch");
-        host.room.Control("end");
-        host.Render(host.room.Snapshot());
-        await Task.Delay(1600);
-        peer.Tick();
-        host.room.Control("reset"); host.Render(host.room.Snapshot());
-        var history = BattleHistory.Read(host.HistoryFolder).Single();
-        if (!history.Finished || history.Scores.First().Name != "Echo" ||
-            history.Scores.Where(x => x.Mine).Sum(x => x.Damage) != 2700 ||
-            BattleHistory.Read(peer.HistoryFolder).Single().Scores.Where(x => x.Mine).Sum(x => x.Damage) != 6300)
-            throw new Exception("History mismatch");
-        var view = host.HistoryView([history]);
-        SaveVisual((FrameworkElement)view.Content, 530, 400, output + "-history.png");
-        await peer.Clear(); await host.Clear();
-        foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)) File.Delete(file);
-        foreach (var sub in Directory.GetDirectories(dir, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length)) Directory.Delete(sub);
-        Directory.Delete(dir);
-    }
-#endif
     void Save(string path)
     {
         SaveVisual((FrameworkElement)Content, Width, Height, path);

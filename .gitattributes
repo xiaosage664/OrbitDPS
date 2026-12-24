@@ -7,3 +7,5 @@
 *.sh text eol=lf
 *.service text eol=lf
 Caddyfile text eol=lf
+VERSION text eol=lf
+*.yml text eol=lf

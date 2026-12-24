@@ -1,4 +1,6 @@
 @echo off
+setlocal
+set /p ORBIT_VERSION=<"%~dp0..\VERSION"
 cd /d "%~dp0..\"
-"out\v1.0.0\Tools\Checks.exe" multi "out\v1.0.0\Server\OrbitServer.exe" 120 "out\v1.0.0\Client\Orbit.dll"
+"out\v%ORBIT_VERSION%\Tools\Checks.exe" multi "out\v%ORBIT_VERSION%\Server\OrbitServer.exe" 120 "out\v%ORBIT_VERSION%\Client\Orbit.dll"
 pause

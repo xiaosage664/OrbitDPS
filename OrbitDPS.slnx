@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="Core/Core.csproj" />
+  <Project Path="Central/OrbitServer.csproj" />
+  <Project Path="Unified/Orbit.csproj" />
+  <Project Path="Checks/Checks.csproj" />
+  <Project Path="UpdateChecks/UpdateChecks.csproj" />
+  <Project Path="AdminChecks/AdminChecks.csproj" />
+</Solution>

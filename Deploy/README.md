@@ -1,4 +1,4 @@
-# OrbitDPS v1.0.0 · Linux x64 部署指南
+# OrbitDPS v1.0.1 · Linux x64 部署指南
 
 本包供小范围联测，包含 .NET 10 独立运行包、SQLite 和 Caddy 2.11.9。无需 Windows 房主开服。服务器自行维护多个房间，任何连接者均能申请开房。尚无账号认证，凭证与限流无法防止伪造伤害或分布式滥用。先邀请可信队员，观察资源与流量再扩大范围。
 
@@ -8,27 +8,29 @@
 
 服务端只在回环入口提供只读监控。Linux 管理员可在自己电脑运行 `ssh -N -L 127.0.0.1:18770:127.0.0.1:18769 user@SERVER_IP`，保持连接并访问 http://127.0.0.1:18770/monitor 。不要将监控路径或 18769、18770 暴露到公网。约每秒采样，保留最近 60 次。CPU 占比按 OrbitServer 可用核数归一化，内存为该进程常驻集，榜单下行为应用数据，不含系统、Caddy 或 TLS 流量。连接数统计在线角色。
 
-## 从 v0.9.7 升级
+## 从 v0.9.7 或 v1.0.0 升级
 
-[完整下载、校验、升级与回滚步骤](Upgrade-1.0.0.md)
+[完整下载、校验、升级与回滚步骤](https://github.com/xiaosage664/OrbitDPS/blob/main/Deploy/Upgrade-1.0.1.md)
+
+新版健康检查的 serverVersion 是实际服务版本。为兼容 v1.0.0 客户端，version 保留 1.0.0。wireVersion 和 minWireVersion 表示支持的协议范围，目前均为 2。请保留 Linux 包内的 VERSION 文件供部署脚本校验。
 
 使用 SSH 或云控制台上传本版 Linux 包至主目录。先比对 SHA256.txt 中的哈希，确认无人在战斗。以下为升级现有安装的命令。域名替换为自己的玩家入口。
 
 ~~~bash
-sha256sum ~/Orbit-Server-v1.0.0-linux-x64.tar.gz
-mkdir -p ~/orbit-update-100
-cd ~/orbit-update-100
-tar -xzf ~/Orbit-Server-v1.0.0-linux-x64.tar.gz
+sha256sum ~/Orbit-Server-v1.0.1-linux-x64.tar.gz
+mkdir -p ~/orbit-update-101
+cd ~/orbit-update-101
+tar -xzf ~/Orbit-Server-v1.0.1-linux-x64.tar.gz
 sudo bash update.sh
 sudo systemctl is-active orbitdps orbitproxy
 curl -fsS https://rooms.example.com/healthz
 ~~~
 
-确认 version 为 1.0.0、status 为 ok，登录原管理后台并用两位玩家验证。空房满 5 分钟解散，单个离线席位满 5 分钟释放，重新开服不会续期。升级后不要将新版数据库直接给旧版服务使用。
+确认 serverVersion 为 1.0.1、status 为 ok，登录原管理后台并用两位玩家验证。空房满 5 分钟解散，单个离线席位满 5 分钟释放，重新开服不会续期。升级后不要将新版数据库直接给旧版服务使用。
 
-在空目录解压新版并执行 sudo bash update.sh，保留原有 18769 端口、Caddyfile、域名和数据库。不要重复运行 install.sh。原版 Caddyfile 已覆盖 X-Orbit-Source 为 {remote_host}，升级时不要把它换成用户提交的头。若网关曾自行修改，先确认保留此设置，并允许 CF-Connecting-IP、CF-Connecting-IPv6 透传。只允许本机可信服务访问后端。建议玩家先更新到 v1.0.0，再更换服务端。已启用的管理后台沿用原来的域名、证书和 Access 设置。不要在战斗期间升级。
+在空目录解压新版并执行 sudo bash update.sh，保留原有 18769 端口、Caddyfile、域名和数据库。不要重复运行 install.sh。原版 Caddyfile 已覆盖 X-Orbit-Source 为 {remote_host}，升级时不要把它换成用户提交的头。若网关曾自行修改，先确认保留此设置，并允许 CF-Connecting-IP、CF-Connecting-IPv6 透传。只允许本机可信服务访问后端。建议玩家先更新到 v1.0.1，再更换服务端。已启用的管理后台沿用原来的域名、证书和 Access 设置。不要在战斗期间升级。
 
-检查 /healthz 中 version 和 route。橙云正常回源显示 cloudflare，直连显示 direct。此接口不返回玩家 IP。若启用了缓存规则，应排除 /healthz、/rooms、/rooms/* 和 /fleet，允许 WebSocket，避免对客户端接口使用浏览器交互式验证。
+检查 /healthz 中 serverVersion 和 route。橙云正常回源显示 cloudflare，直连显示 direct。此接口不返回玩家 IP。若启用了缓存规则，应排除 /healthz、/rooms、/rooms/* 和 /fleet，允许 WebSocket，避免对客户端接口使用浏览器交互式验证。
 
 仅当 Caddy 对端属于内置 [Cloudflare IPv4](https://www.cloudflare.com/ips-v4) 或 [IPv6](https://www.cloudflare.com/ips-v6) 范围时，才采信单个 CF-Connecting-IP。Pseudo IPv4 覆盖模式优先还原原始 IPv6。缺失或格式异常返回 403，直连则忽略自带地址头。发布前核对 Central/Visitor.cs 中的网段。该识别仅用于限流，不能证明账号身份。与其他玩家共用 NAT、代理或 VPN 出口仍可能共用配额。Cloudflare Workers 和额外代理会影响结果，详见 [官方请求头说明](https://developers.cloudflare.com/fundamentals/reference/http-headers/)。需要限制绕过 CDN 的直连时，另行配置经过验证的回源访问控制。
 
@@ -44,7 +46,7 @@ curl -fsS https://rooms.example.com/healthz
 在 Windows PowerShell 切换到压缩包所在目录，把用户名和服务器地址换成实际值。
 
 ~~~powershell
-scp .\Orbit-Server-v1.0.0-linux-x64.tar.gz user@SERVER_IP:~/
+scp .\Orbit-Server-v1.0.1-linux-x64.tar.gz user@SERVER_IP:~/
 ssh user@SERVER_IP
 ~~~
 
@@ -54,15 +56,15 @@ ssh user@SERVER_IP
 sudo apt-get update
 sudo apt-get install -y curl ca-certificates iproute2 libicu74 libssl3t64 libsqlite3-0 libstdc++6 zlib1g
 getent ahostsv4 rooms.example.com
-mkdir -p ~/orbit-v100
-tar -xzf ~/Orbit-Server-v1.0.0-linux-x64.tar.gz -C ~/orbit-v100
-cd ~/orbit-v100
+mkdir -p ~/orbit-v101
+tar -xzf ~/Orbit-Server-v1.0.1-linux-x64.tar.gz -C ~/orbit-v101
+cd ~/orbit-v101
 sudo bash install.sh rooms.example.com
 sudo systemctl status orbitdps orbitproxy --no-pager
 curl -fsS https://rooms.example.com/healthz
 ~~~
 
-两项服务都应为 active。Caddy 首次申请证书可能需要等待。健康检查应返回 version 为 1.0.0、status 为 ok、persistent 为 true 且 publicHost 对应部署域名。根目录返回 404 属正常现象。切勿忽略证书错误。详见 [Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https) 和 [反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)。
+两项服务都应为 active。Caddy 首次申请证书可能需要等待。健康检查应返回 serverVersion 为 1.0.1、status 为 ok、persistent 为 true 且 publicHost 对应部署域名。根目录返回 404 属正常现象。切勿忽略证书错误。详见 [Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https) 和 [反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)。
 
 ## 3. 两台电脑实测
 

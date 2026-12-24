@@ -105,7 +105,11 @@ static class MultiRoom
                 runs.Add(c.Run(Client.Address($"ws://127.0.0.1:{endpoint.Port}/fleet#{t.Invite}"), token ?? stop.Token));
                 return c;
             }
-            Assert((await api.GetStringAsync("/healthz")).Contains("1.0.0"), "standalone server health");
+            var health = await api.GetFromJsonAsync<System.Text.Json.JsonElement>("/healthz");
+            Assert(health.GetProperty("version").GetString() == "1.0.0" &&
+                health.GetProperty("serverVersion").GetString() == Endpoints.Version &&
+                health.GetProperty("minWireVersion").GetInt32() == 2 && health.GetProperty("wireVersion").GetInt32() == 2 &&
+                health.GetProperty("idleSeconds").GetInt32() == 4, "server health, v1.0.0 compatibility and idle timeout");
             Assert((await api.GetStringAsync("/")).Contains("创建房间"), "local control panel");
             Assert((await api.GetStringAsync("/monitor")).Contains("实时监控"), "local monitor");
             if (memberPath != null)
@@ -125,7 +129,7 @@ static class MultiRoom
                     if (board?.GetType().GetProperty("Rows")?.GetValue(board) is not Array { Length: 1 } rows) return false;
                     var row = rows.GetValue(0)!;
                     return (long)row.GetType().GetProperty("Total")!.GetValue(row)! == 678;
-                }, "released OrbitMember.dll joins central server, sends and receives damage");
+                }, "released client joins central server, sends and receives damage");
                 await Do(ticket, "close", 204);
             }
             var a = await Post<Ticket>("rooms");

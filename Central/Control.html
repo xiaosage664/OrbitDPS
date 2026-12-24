@@ -14,14 +14,14 @@ strong{display:block;font:600 20px/1.4 "Segoe UI";font-variant-numeric:tabular-n
 @media(max-width:650px){.metrics{grid-template-columns:1fr 1fr}main{padding:18px 12px}}
 </style>
 <main>
-<header><div><b>◢◢　OrbitDPS</b>　<small>本机测试版　/　v1.0.0</small></div><small id="health">连接中</small></header>
+<header><div><b>◢◢　OrbitDPS</b>　<small id="version">本机测试版</small></div><small id="health">连接中</small></header>
 <a href="/monitor" target="_blank" rel="noopener" style="color:#92c7ff">服务端实时监控 ↗</a>
 <div class="row"><h1>我的房间</h1><button id="create" class="primary">＋ 创建房间</button></div>
 <p>复制邀请后，在同一台电脑的 Orbit 客户端粘贴并加入。每个房间独立计时，最多 256 个角色。</p>
 <div id="notice" role="status"></div>
 <div id="empty"><h2>还没有房间</h2><p>创建两个房间，就可以分别测试开始、暂停和结算。</p></div>
 <div id="list"></div>
-<footer>仅管理此标签页创建的房间。刷新可恢复，关闭标签页会丢失管理凭证。默认空房 15 分钟后清理。重启服务自动恢复未过期房间，停机时间计入房主 10 分钟恢复期限。</footer>
+<footer>仅管理此标签页创建的房间。刷新可恢复，关闭标签页会丢失管理凭证。<span id="idle"></span>重启服务自动恢复未过期房间，停机时间计入房主 10 分钟恢复期限。</footer>
 </main>
 <template id="card"><article>
 <div class="row"><h2></h2><em>准备中</em></div>
@@ -96,7 +96,14 @@ q('#create').onclick=async e=>{
 try{for(const t of JSON.parse(sessionStorage.getItem(key)||'[]'))mount(t)}catch{}
 persist();
 async function poll(){
- try{const res=await fetch('/healthz',{signal:AbortSignal.timeout(3000)});q('#health').textContent=res.ok?((await res.json()).persistent?'● 服务在线 · 已启用持久化':'● 临时服务'):'服务异常'}catch{q('#health').textContent='服务离线'}
+ try{
+  const res=await fetch('/healthz',{signal:AbortSignal.timeout(3000),cache:'no-store'});
+  if(!res.ok)throw Error();
+  const h=await res.json(),sec=h.idleSeconds;
+  q('#version').textContent='本机测试版　/　v'+(h.serverVersion||h.version);
+  q('#idle').textContent=Number.isInteger(sec)?'空房 '+(sec%60?sec+' 秒':sec/60+' 分钟')+'后清理。':'';
+  q('#health').textContent=h.persistent?'● 服务在线 · 已启用持久化':'● 临时服务';
+ }catch{q('#health').textContent='服务离线'}
  await Promise.all([...entries.values()].map(item=>update(item)));
  setTimeout(poll,1000)
 }

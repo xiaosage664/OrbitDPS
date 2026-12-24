@@ -68,15 +68,13 @@ public sealed class Client(string name, string id)
             var u = invite();
             using var ws = new ClientWebSocket();
             ws.Options.Proxy = null;
-#if UNIFIED
             ws.Options.CollectHttpResponseDetails = true;
-#endif
             try
             {
                 using var connect = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 connect.CancelAfter(u.IsLoopback ? 2500 : 10000);
                 await ws.ConnectAsync(new Uri(u.GetLeftPart(UriPartial.Path)), connect.Token);
-                await Wire.Send(ws, JsonSerializer.SerializeToUtf8Bytes(new Hello(u.Fragment[1..], name, id, Agent, 2, true)), ct);
+                await Wire.Send(ws, JsonSerializer.SerializeToUtf8Bytes(new Hello(u.Fragment[1..], name, id, Agent, Endpoints.WireVersion, true)), ct);
                 Board? prev = null;
                 while (!ct.IsCancellationRequested)
                 {
@@ -115,7 +113,6 @@ public sealed class Client(string name, string id)
             }
             catch (Exception e) when (e is WebSocketException or IOException or InvalidDataException or OperationCanceledException or HttpRequestException or ArgumentException or FormatException or IndexOutOfRangeException)
             {
-#if UNIFIED
                 Status = (int)ws.HttpStatusCode switch
                 {
                     429 => "WSS 429 · 请求频繁，稍后重试",
@@ -123,9 +120,6 @@ public sealed class Client(string name, string id)
                     >= 300 => $"WSS {(int)ws.HttpStatusCode} · 正在重连",
                     _ => "连接中断 · 正在重连"
                 };
-#else
-                Status = "连接中断 · 正在重连";
-#endif
             }
             finally { Connected = false; LatencyMs = -1; }
             if (!ct.IsCancellationRequested)

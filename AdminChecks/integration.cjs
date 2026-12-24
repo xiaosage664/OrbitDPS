@@ -1,5 +1,5 @@
 const cp=require('child_process'),fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
-const exe=path.resolve('out/v1.0.0/Server/OrbitServer.exe'),data=fs.mkdtempSync(path.join(require('os').tmpdir(),'orbit-admin-'));
+const exe=path.resolve('out/v'+require('fs').readFileSync('VERSION','utf8').trim()+'/Server/OrbitServer.exe'),data=fs.mkdtempSync(path.join(require('os').tmpdir(),'orbit-admin-'));
 async function start(args,env={}){
  let server=cp.spawn(exe,['--port','0','--stop-on-stdin',...args],{windowsHide:true,env:{...process.env,...env}});
  server.stderr.pipe(process.stderr);

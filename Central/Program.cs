@@ -167,7 +167,17 @@ app.Use(async (ctx, next) =>
 });
 app.UseWebSockets();
 if (publicHost == null) app.MapGet("/", () => Results.Content(page, "text/html; charset=utf-8"));
-app.MapGet("/healthz", (HttpContext ctx) => Results.Ok(new { route = ctx.Items["route"] ?? "local", version = Endpoints.Version, publicHost, status = "ok", persistent = store != null, recovered }));
+app.MapGet("/healthz", (HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(new
+    {
+        route = ctx.Items["route"] ?? "local", version = Endpoints.LegacyHealthVersion,
+        serverVersion = Endpoints.Version, wireVersion = Endpoints.WireVersion,
+        minWireVersion = Endpoints.MinimumWireVersion, idleSeconds = idle,
+        publicHost, status = "ok", persistent = store != null, recovered
+    });
+});
 app.MapPost("/rooms", (HttpContext ctx) => registry.Create(ctx.Request.Headers["X-Orbit-Agent"].FirstOrDefault()));
 app.MapPost("/rooms/claim", (HttpContext ctx) => claims.Allow()
     ? registry.Claim(ctx.Request.Headers.Authorization.ToString()) : Results.StatusCode(429));

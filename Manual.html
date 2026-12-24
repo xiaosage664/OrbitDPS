@@ -1,18 +1,18 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OrbitDPS · 1.0.0 使用手册</title>
+<title>OrbitDPS · 1.0.1 使用手册</title>
 <style>
 *{box-sizing:border-box}body{background:#0d141f;color:#dbe9fb;margin:0;font:16px/1.8 'Microsoft YaHei UI',sans-serif}main{max-width:940px;margin:auto;padding:44px 6% 80px}header{border-bottom:1px solid #30435c;padding-bottom:18px}b,strong{color:#fff}small,a,h2{color:#89c4ff}h1{font-size:38px;letter-spacing:-1px;margin:8px 0}h1 i{font-style:normal;color:#6ae4cc}h2{margin-top:40px;font-size:22px}h3{font-size:17px}nav{display:flex;flex-wrap:wrap;gap:8px 20px}a{text-decoration:none}a:hover{text-decoration:underline}code,pre,aside{background:#182638;border-radius:6px}code{padding:2px 5px;overflow-wrap:anywhere}pre,aside{padding:14px 19px;white-space:pre-wrap;overflow-wrap:anywhere}aside{border-left:3px solid #6be6c9}table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid #2a3b52;padding:10px;vertical-align:top}th{color:#78dfcd}td:first-child{width:27%;color:#a8cefa}li{margin:5px 0}footer{color:#9fb4ce;margin-top:38px}@media print{body,*{background:white!important;color:black!important}main{padding:0}nav{display:none}h2,h3{break-after:avoid}tr,aside{break-inside:avoid}}
 </style>
-<main><header><small>WINDOWS x64　 /　1.0.0　 /　使用手册</small>
+<main><header><small>WINDOWS x64　 /　1.0.1　 /　使用手册</small>
 <h1><svg width="38" height="31" viewBox="0 0 38 31"><path fill="#8cc5ff" d="M0 31L15 0H23L8 31Z"/><path fill="#70e4be" d="M15 31L30 0H38L23 31Z"/></svg> Orbit<i>DPS</i></h1>
 <p>EVE Online 国际服舰队伤害与主动远程维修排行榜。房主和队员使用同一个客户端。</p>
 <nav><a href="#setup">安装</a><a href="#join">入房</a><a href="#stats">计分</a><a href="#trends">趋势和战绩</a><a href="#room">房间管理</a><a href="#recovery">断线恢复</a><a href="#test">本机模拟</a><a href="#help">排障</a><a href="#admin">管理员</a></nav></header>
 <h2 id="setup">01　安装与更新</h2>
-<ol><li>选择 Windows x64 电脑。核对发行包的 SHA256.txt，在 PowerShell 中运行 <code>Get-FileHash .\Orbit-Setup-v1.0.0-win-x64.exe</code>。本版未做商业代码签名。</li>
+<ol><li>选择 Windows x64 电脑。核对发行包的 SHA256.txt，在 PowerShell 中运行 <code>Get-FileHash .\Orbit-Setup-v1.0.1-win-x64.exe</code>。本版未做商业代码签名。</li>
 <li>安装版运行 Orbit-Setup，按提示安装到当前用户的 <code>%LOCALAPPDATA%\Programs\OrbitDPS</code>。可选择是否创建桌面快捷方式。使用开始菜单打开公网版。便携版请完整解压 Orbit-Client 到可写目录，再双击 Public.cmd。不要只复制 Orbit.exe。</li>
 <li>启动游戏，选择角色进入太空。在大厅点击「刷新」。默认读取文档目录下的 <code>EVE\logs\Gamelogs</code>，也可用「选择文件」指定多个角色的日志。请确认游戏开启战斗日志写入。仅采集加入后新增的行。</li>
-<li>v0.9.8 公网用户在正式发布后可通过「设置 → 检查更新」升级。新版启动时及每 6 小时检查 GitHub，可关闭。离房后再点「一键更新」。安装失败可重试，关闭程序后将 Client\OrbitUpdates\active.txt 改为 active.bak 可回到最初解压的版本。更早版本请手动下载安装。</li>
-<li>覆盖安装前退出所有窗口。卸载使用 Windows 的「已安装的应用」或安装目录里的 Uninstall.exe。用户数据、手动修改的域名文件和另行下载的更新目录可能保留。不要将个人战绩目录打包给他人。</li></ol>
+<li>v0.9.8 和 v1.0.0 公网用户在正式发布后可通过「设置 → 检查更新」升级。新版启动时及每 6 小时检查 GitHub，可关闭。离房后再点「一键更新」。安装失败可重试，若有上一版本，离房后点「设置」中的「恢复 v…」，确认后从原入口重启。启动和手动清理更新缓存会保留基础安装、当前和上一可用版本，使用中的文件稍后重试。也可关闭程序后将 Client\OrbitUpdates\active.txt 改为 active.bak 可回到最初解压的版本。更早版本请手动下载安装。</li>
+<li>覆盖安装前退出所有窗口。卸载使用 Windows 的「已安装的应用」或安装目录里的 Uninstall.exe。新版卸载程序会清理受管更新，保留用户数据、修改过的域名和个人文件。旧安装包附带的卸载程序可能留下更新目录。不要将个人战绩目录打包给他人。</li></ol>
 <h2 id="join">02　第一次参战</h2>
 <ol><li>在「服务器域名」输入管理员提供的玩家域名，例如 <code>rooms.example.com</code>，按回车保存。只输入域名，不添加端口、路径或邀请。点「检查连接」。</li>
 <li>勾选本机所有参战角色，每个角色占一个席位。同名角色只选最新日志。多人不要使用同一个角色名。中途切换角色要先离房。</li>
@@ -31,7 +31,7 @@
 <p>横轴为有效战斗时间。暂停不采样，晚加入从首次收到的战斗数据开始，断线期间无法补出未观测的曲线。长场自动降低时间分辨率，每场最多 1,800 个采样点。累计数来自服务端，独立于曲线采样。</p>
 <p>默认在结束、重置或离开时保存本机收到的战绩。选择「战绩」查看最近 100 场，可切换伤害与维修。快照不代表最终结算。旧版战绩可查看排名但无曲线。关闭「在本机保存战绩」后不再保存新记录，已有记录保留。模拟模式不保存。</p>
 <h2 id="room">05　房间管理与超时</h2>
-<table><tr><th>v1.0.0 服务端</th><th>实际行为</th></tr>
+<table><tr><th>v1.0.1 服务端</th><th>实际行为</th></tr>
 <tr><td>离线满 5 分钟</td><td>释放该角色的席位，移出实时排名。已计入的伤害和维修保留在本场舰队累计，新入席从零计分。筛选后可见角色之和可能小于舰队累计。</td></tr>
 <tr><td>空房满 5 分钟</td><td>从建房尚无人连接或最后一人断开开始计时。即使暂停或查询房间状态也会解散。管理后台查询不续期。</td></tr>
 <tr><td>房主失联</td><td>其他角色在线时，房主默认在最后一次心跳后 10 分钟内可恢复。若无人在线，优先受空房 5 分钟限制。最长房间寿命 24 小时。停机时间计入超时。</td></tr></table>
@@ -50,7 +50,7 @@
 <tr><td>入房被拒绝</td><td>检查邀请是否过期、服务器是否一致、是否重名或满 256 席。HTTP 429 表示限流或容量不足，稍后重试。</td></tr>
 <tr><td>日志暂时不可读</td><td>程序会重试。检查文件权限和日志是否切换。缓冲已满时数据可能不全，请保留现场并核对计分。</td></tr>
 <tr><td>更新失败</td><td>确认能连接 GitHub、安装目录可写、磁盘有足够空间、其他客户端已关闭。校验失败请重新下载官方包，不要替换单个 DLL。</td></tr>
-<tr><td>旧版本提示</td><td>新版客户端兼容 v0.9.7 玩家服务，但旧服务没有新版席位规则。更新服务器后旧客户端可能提示版本不匹配，请所有玩家升级。</td></tr></table>
+<tr><td>旧版本提示</td><td>新版客户端支持 v0.9.7、v1.0.0 和支持协议 2 的新版服务。v0.9.7 没有新版席位规则。</td></tr></table>
 <h2 id="admin">09　服务器管理员</h2>
-<p>Linux x64 包内的 README.md 提供 Ubuntu 安装、升级、验证、备份与恢复步骤。Admin.md 包含 Cloudflare Access 设置。已有 v0.9.7 服务请在无战斗时先核对备份，执行 update.sh 而非重新安装。保持管理域名与玩家域名分离，勿公开 18769 端口。</p>
-<footer>OrbitDPS 1.0.0 · 本地离线手册 · 可用 Ctrl+P 打印。原创代码使用 MIT 许可。非 CCP 官方产品。</footer></main></html>
+<p>Linux x64 包内的 README.md 提供 Ubuntu 安装、升级、验证、备份与恢复步骤。Admin.md 包含 Cloudflare Access 设置。已有 v0.9.7 或 v1.0.0 服务请在无战斗时先核对备份，执行 update.sh 而非重新安装。保持管理域名与玩家域名分离，勿公开 18769 端口。</p>
+<footer>OrbitDPS 1.0.1 · 本地离线手册 · 可用 Ctrl+P 打印。原创代码使用 MIT 许可。非 CCP 官方产品。</footer></main></html>

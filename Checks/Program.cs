@@ -17,7 +17,12 @@ if (args is ["lifetime", var lifetimeServer])
     await Lifetime.RealTime(lifetimeServer);
     return;
 }
-if (args.Length == 0) Lifetime.Boundaries();
+if (args is ["compat", var compatServer, var clientDll])
+{
+    await Compatibility.Run(compatServer, clientDll);
+    return;
+}
+if (args.Length == 0) { Lifetime.Boundaries(); Compatibility.HealthChecks(); }
 if (args is ["proxy", var proxyServer])
 {
     await ProxyChecks.Run(proxyServer);
@@ -55,7 +60,7 @@ if (args is ["multi", var serverPath, var loadDuration, ..])
 }
 if (args is ["member-check", var memberPath])
 {
-    // Exercise the client shipped in OrbitMember, not the copy in the host library.
+    // Exercise the shipped unified client, not the copy in the host library.
     var assembly = System.Reflection.Assembly.LoadFrom(Path.GetFullPath(memberPath));
     Check(assembly.GetType("Fleet.Server") == null && assembly.GetType("Fleet.Room") == null &&
           !assembly.GetReferencedAssemblies().Any(x => x.Name == "Core" || x.Name!.StartsWith("Microsoft.AspNetCore")),

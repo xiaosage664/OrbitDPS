@@ -2,7 +2,11 @@ namespace Fleet;
 
 public static class Endpoints
 {
-    public const string Version = "1.0.0";
+    public static readonly string Version = typeof(Endpoints).Assembly.GetName().Version!.ToString(3);
+    // The original desktop client only accepts this product string on /healthz.
+    public const string LegacyHealthVersion = "1.0.0";
+    public const int WireVersion = 2;
+    public const int MinimumWireVersion = 2;
     public static Uri Public(string domain)
     {
         domain = domain.Trim().ToLowerInvariant();

@@ -1,2 +1,4 @@
 @echo off
-call "%~dp0..\out\v1.0.0\AdminDemo.cmd"
+setlocal
+set /p ORBIT_VERSION=<"%~dp0..\VERSION"
+call "%~dp0..\out\v%ORBIT_VERSION%\AdminDemo.cmd"

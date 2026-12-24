@@ -42,6 +42,38 @@ public partial class MainWindow
             else await InstallRelease(available);
         };
 
+        var store = UpdateStore.Installed();
+        ContentRendered += async (_, _) =>
+        {
+            await Task.Run(store.Maintain);
+            if (store.RollbackVersion() is Version prior)
+            {
+                RollbackAction.Content = $"恢复 v{prior}";
+                RollbackAction.Visibility = Visibility.Visible;
+            }
+        };
+        RollbackAction.Click += (_, _) =>
+        {
+            if (UpdateBlocked || checking || download != null) { UpdateNote.Text = "请先离房并等待更新操作完成。"; return; }
+            if (store.RollbackVersion() is not Version prior) { UpdateNote.Text = "没有可恢复的旧版本。"; return; }
+            if (!Confirm($"恢复到 v{prior} 并关闭当前窗口？请从原入口重新启动。")) return;
+            try { store.Rollback(prior); Close(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { UpdateNote.Text = "无法恢复，请关闭其他窗口，检查目录权限后重试。"; }
+        };
+        CleanUpdates.Click += async (_, _) =>
+        {
+            if (checking || download != null) { UpdateNote.Text = "更新操作完成后再清理。"; return; }
+            CleanUpdates.IsEnabled = RollbackAction.IsEnabled = UpdateAction.IsEnabled = false;
+            try
+            {
+                int count = await Task.Run(() => store.Cleanup());
+                UpdateNote.Text = $"已清理 {count} 个旧版本，保留可回退版本和使用中的文件。";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { UpdateNote.Text = "缓存正在使用或没有权限，请稍后重试。"; }
+            finally { CleanUpdates.IsEnabled = RollbackAction.IsEnabled = UpdateAction.IsEnabled = true; }
+        };
         var interval = new DispatcherTimer { Interval = TimeSpan.FromHours(6) };
         async void Auto(object? sender, EventArgs e)
         {

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
+release=$(cat VERSION)
+[[ $release =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION"; exit 1; }
 base=/opt/orbitdps
 [[ $EUID == 0 && -f /etc/orbitdps/server.env && -d $base/current/server && -f server/OrbitServer && -f server/libe_sqlite3.so && -f caddy ]] || exit 1
 stamp=$(date -u +%Y%m%d-%H%M%S)
@@ -24,5 +26,5 @@ systemctl start orbitdps orbitproxy
 systemctl is-active --quiet orbitdps
 systemctl is-active --quiet orbitproxy
 curl --noproxy '*' --retry 6 --retry-connrefused --retry-delay 1 -fsS --max-time 5 http://127.0.0.1:18769/monitor/data -o "$save/health.json"
-grep -q '"version":"1.0.0"' "$save/health.json"
+grep -Fq "\"version\":\"$release\"" "$save/health.json"
 echo "Backup: $save. Previous binaries: $base/previous-$stamp"

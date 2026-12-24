@@ -44,7 +44,27 @@ sealed class RoomSession
     }
 
     sealed record Denial(string Error);
-    sealed record Health(string Version, string Status, bool Persistent, string? PublicHost, string? Route);
+    internal sealed record Health(string? Version, string Status, bool Persistent, string? PublicHost, string? Route,
+        string? ServerVersion = null, int? WireVersion = null, int? MinWireVersion = null);
+
+    internal static string CompatibleVersion(Health health)
+    {
+        // Only known pre-negotiation servers may omit the range.
+        if (health is { ServerVersion: null, WireVersion: null, MinWireVersion: null })
+        {
+            if (health.Version is "0.9.7" or Fleet.Endpoints.LegacyHealthVersion) return health.Version;
+            throw new InvalidOperationException("服务端未声明兼容协议，请核对版本或联系管理员升级。");
+        }
+        if (!Version.TryParse(health.ServerVersion, out var actual) || actual.Build < 0 ||
+            actual.Revision >= 0 || actual.ToString() != health.ServerVersion ||
+            health.MinWireVersion is not int min || health.WireVersion is not int max || min < 1 || max < min)
+            throw new InvalidOperationException("服务端版本或协议范围无效。");
+        if (Fleet.Endpoints.WireVersion < min)
+            throw new InvalidOperationException($"服务端 v{actual} 需要更高的通信协议，请更新客户端。");
+        if (Fleet.Endpoints.WireVersion > max)
+            throw new InvalidOperationException($"服务端 v{actual} 通信协议过旧，请联系管理员升级。");
+        return actual.ToString();
+    }
 
     static string NetworkError(Exception ex) => ex switch
     {
@@ -78,14 +98,10 @@ sealed class RoomSession
             }
             var h = await response.Content.ReadFromJsonAsync<Health>();
             if (h?.Status != "ok") throw new InvalidOperationException("健康检查未通过。");
-            if (h.Version != Fleet.Endpoints.Version && h.Version != "0.9.7")
-            {
-                string actual = Version.TryParse(h.Version, out var version) ? "v" + version : "未知";
-                throw new InvalidOperationException($"版本不匹配 · 服务端 {actual}，需要服务端 v{Fleet.Endpoints.Version}");
-            }
+            var actualVersion = CompatibleVersion(h);
             if (endpoint.Scheme == "https" && (h.PublicHost != endpoint.Host || !h.Persistent))
                 throw new InvalidOperationException("服务端域名或持久化设置不匹配。");
-            reportVersion?.Invoke(h.Version);
+            reportVersion?.Invoke(actualVersion);
             return h.Route switch { "cloudflare" => "Cloudflare", "direct" => "直连", "local" => "本机", _ => "未知" };
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)

@@ -5,6 +5,38 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using App;
 
+if (args is ["--rollback", var original, var previous, var current])
+{
+    var root = Directory.CreateTempSubdirectory("OrbitRollback-");
+    try
+    {
+        void Copy(string source,string folder)
+        {
+            Directory.CreateDirectory(folder);
+            foreach(var name in new[]{"Orbit.exe","Orbit.dll"})
+                File.Copy(Path.Combine(source,name),Path.Combine(folder,name));
+        }
+        string Key(string source) => "v"+AssemblyName.GetAssemblyName(Path.Combine(source,"Orbit.dll")).Version!.ToString(3)+"-"+Guid.NewGuid().ToString("N");
+        string slots = Path.Combine(root.FullName,"OrbitUpdates"), a=Key(previous), b=Key(current);
+        Copy(original, root.FullName);
+        Copy(previous, Path.Combine(slots,a));
+        Copy(current, Path.Combine(slots,b));
+        File.WriteAllText(Path.Combine(slots,"active.txt"), b);
+        var type=Assembly.LoadFrom(Path.GetFullPath(Path.Combine(current,"Orbit.dll"))).GetType("App.UpdateStore",true)!;
+        var instance=Activator.CreateInstance(type,root.FullName)!;
+        var cleanup=type.GetMethod("Cleanup",BindingFlags.Instance | BindingFlags.NonPublic)!;
+        cleanup.Invoke(instance,[false]);
+        var target=(Version?)type.GetMethod("RollbackVersion")!.Invoke(instance,null);
+        if (target == null || !a.StartsWith($"v{target}-")) throw new Exception("Missing legacy fallback");
+        type.GetMethod("Rollback")!.Invoke(instance,[target]);
+        if(File.ReadAllText(Path.Combine(slots,"active.txt"))!=a || !File.Exists(Path.Combine(slots,a,"Orbit.exe")))
+            throw new Exception("Rollback target lost");
+        Console.WriteLine($"PASS migrated legacy update and restored v{target}");
+    }
+    finally {root.Delete(true);}
+    return;
+}
+
 if (args is ["--github"])
 {
     using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -89,6 +121,34 @@ try
     Check(store.Selected(out var exe)==version && File.Exists(exe) && File.ReadAllText(store.Defaults)=="test.example.org" &&
         !File.Exists(Path.Combine(Path.GetDirectoryName(exe)!,"server.txt")), "activation and local domain preservation");
     await Reject(()=>Install(asset,true),"concurrent stale install rejected");
+    var slots = Path.Combine(dir.FullName,"OrbitUpdates");
+    var active = Path.GetDirectoryName(exe)!;
+    string Clone()
+    {
+        var copy = Directory.CreateDirectory(Path.Combine(slots,$"v{version}-{Guid.NewGuid():N}")).FullName;
+        foreach(var f in Directory.GetFiles(active)) File.Copy(f,Path.Combine(copy,Path.GetFileName(f)));
+        return copy;
+    }
+    var old=Clone();
+    var inUse=Clone();
+    var prior=Clone();
+    File.WriteAllText(Path.Combine(slots,"previous.txt"),Path.GetFileName(prior));
+    var custom=Path.Combine(slots,"personal.zip");
+    File.WriteAllText(custom,"keep");
+    File.WriteAllText(old+".zip","interrupted");
+    using(var held=File.Open(Path.Combine(inUse,"Orbit.dll"),FileMode.Open,FileAccess.Read,FileShare.None))
+    {
+        store.Cleanup();
+        Check(File.Exists(exe) && Directory.Exists(prior) && !Directory.Exists(old) &&
+            File.Exists(Path.Combine(inUse,"Orbit.exe")) && File.Exists(custom) && !File.Exists(old+".zip"),
+            "cleanup retains active, previous, locked version and personal files");
+    }
+    store.Cleanup();
+    Check(!Directory.Exists(inUse),"retry deferred cleanup");
+    File.WriteAllText(Path.Combine(active,"keep.txt"),"keep");
+    store.Cleanup(uninstall:true);
+    Check(!File.Exists(exe) && !Directory.Exists(prior) && File.Exists(Path.Combine(active,"keep.txt")) &&
+        File.Exists(custom) && File.Exists(store.Defaults),"uninstall removes managed updates only");
 }
 finally { dir.Delete(true); }
 
