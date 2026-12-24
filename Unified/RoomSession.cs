@@ -80,7 +80,7 @@ sealed class RoomSession
             if (h.Version != Fleet.Endpoints.Version)
             {
                 string actual = Version.TryParse(h.Version, out var version) ? "v" + version : "未知";
-                throw new InvalidOperationException($"版本不匹配 · 服务端 {actual}，客户端 v{Fleet.Endpoints.Version}");
+                throw new InvalidOperationException($"版本不匹配 · 服务端 {actual}，需要服务端 v{Fleet.Endpoints.Version}");
             }
             if (endpoint.Scheme == "https" && (h.PublicHost != endpoint.Host || !h.Persistent))
                 throw new InvalidOperationException("服务端域名或持久化设置不匹配。");

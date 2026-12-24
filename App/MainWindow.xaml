@@ -82,6 +82,7 @@
   <DockPanel DockPanel.Dock="Top" Background="Transparent" MouseLeftButtonDown="Drag" Margin="0,0,0,9">
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
     <Button Style="{StaticResource Nav}" Content="战绩" Click="HistoryClick" ToolTip="查看本机保存的战斗结果"/>
+    <Button x:Name="NewVersion" Visibility="Collapsed" Style="{StaticResource Nav}" Foreground="#8FC5FF" Content="更新" ToolTip="新版可用，打开更新设置"/>
     <Button Style="{StaticResource Nav}" Content="设置" Click="SettingsClick"/>
     <Button Style="{StaticResource Nav}" FontFamily="Segoe MDL2 Assets" FontSize="11" ToolTip="最小化" Content="&#xE921;" Click="MinimizeClick"/><Button Style="{StaticResource Nav}" FontFamily="Segoe MDL2 Assets" FontSize="11" ToolTip="关闭" Content="&#xE8BB;" Click="ExitClick"/>
    </StackPanel>
@@ -101,6 +102,17 @@
      <Slider Minimum="0.35" Maximum="1" x:Name="BackgroundLevel" Width="150" Margin="10,0" VerticalAlignment="Center" Value="1" SmallChange="0.05" ToolTip="{Binding Value,RelativeSource={RelativeSource Self},StringFormat={}{0:P0}}"/>
      <Button x:Name="WindowPin" Content="置顶" Click="PinClick"/>
     </StackPanel>
+    <Border x:Name="UpdatePanel" Visibility="Collapsed" Background="#19283B" CornerRadius="7" Margin="0,6,0,4" Padding="10,7">
+     <StackPanel>
+      <DockPanel>
+       <Button x:Name="UpdateAction" DockPanel.Dock="Right" Content="检查更新" Foreground="#A3D2FF" MinWidth="82"/>
+       <CheckBox x:Name="AutomaticUpdates" DockPanel.Dock="Right" Content="自动检查更新" VerticalAlignment="Center" Foreground="#C2D2E5" Margin="8,0,10,0" ToolTip="启动及每 6 小时检查一次，不会自动安装"/>
+       <TextBlock x:Name="UpdateVersion" FontWeight="SemiBold" Foreground="#93C7FF" VerticalAlignment="Center"/>
+      </DockPanel>
+      <TextBlock x:Name="UpdateNote" FontSize="12" Foreground="#C2D2E5" TextWrapping="Wrap" Margin="0,4,0,0"/>
+      <ProgressBar x:Name="UpdateProgress" Visibility="Collapsed" Height="4" Margin="0,7,0,1" Foreground="#8FC5FF" Background="#304760"/>
+     </StackPanel>
+    </Border>
     <CheckBox x:Name="AutoSave" IsChecked="True" Foreground="#B5C7DA" Content="在本机保存战绩（含参榜角色名和伤害）" Margin="0,4"/>
   </StackPanel>
   <Grid>

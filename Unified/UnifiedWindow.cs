@@ -86,6 +86,7 @@ public partial class MainWindow
     {
         publicRoot = Path.Combine(local, "Public");
         local = Path.Combine(publicRoot, "_unconfigured");
+        ConfigureUpdates();
         Edition.Text = "公网版";
         Title = tray.Text = "Orbit · 公网版";
         Height = Math.Min(670, SystemParameters.WorkArea.Height);

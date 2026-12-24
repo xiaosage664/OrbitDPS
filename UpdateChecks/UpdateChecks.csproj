@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$(FrameworkBase)-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <!-- Represent an older launcher, without changing the product binary. -->
+    <Version>0.9.6</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Unified/ReleaseFeed.cs;../Unified/UpdateStore.cs"/>
+  </ItemGroup>
+</Project>

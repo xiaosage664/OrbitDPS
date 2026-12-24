@@ -132,6 +132,18 @@ public partial class MainWindow
                     Check(remoteWindow.AutoSave.IsChecked == false && remoteWindow.BackgroundLevel.Value == 0.6,
                         "switching domains retains unsaved display and privacy settings");
                     remoteWindow.Save(output + "-public.png");
+                    Check(remoteWindow.AutomaticUpdates.IsChecked == true && a.UpdatePanel.Visibility == Visibility.Collapsed,
+                        "public updates on by default / local mode offline");
+                    remoteWindow.available = new ClientRelease(new Version(0,9,9), 75000000, "");
+                    remoteWindow.clients.Add("sim", new Client("sim", Token()));
+                    Click(remoteWindow.UpdateAction);
+                    Check(remoteWindow.download == null && remoteWindow.UpdateNote.Text.Contains("离开房间"), "no install in room");
+                    remoteWindow.clients.Clear();
+                    remoteWindow.available = null;
+                    remoteWindow.UpdateNote.Text = "通过 GitHub 检查正式版，仅手动安装。";
+                    remoteWindow.Settings.Visibility = Visibility.Visible;
+                    remoteWindow.Save(output + "-updates.png");
+                    remoteWindow.Settings.Visibility = Visibility.Collapsed;
                     remoteWindow.diagnose = (target, reportText) =>
                     {
                         Check(target.Host == "orbit.internal", "diagnostics targets edited domain");

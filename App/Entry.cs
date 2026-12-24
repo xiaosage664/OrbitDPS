@@ -13,12 +13,16 @@ public partial class MainWindow
     [STAThread]
     public static void Main(string[] args)
     {
+#if UNIFIED
+        if (args is ["--public"] && UpdateStore.Installed().Forward()) return;
+#endif
         var app = new Application();
         var window = new MainWindow();
 #if UNIFIED
         if (args is ["--public"])
         {
-            window.ConfigurePublic(Path.Combine(AppContext.BaseDirectory, "server.txt"));
+            window.ConfigurePublic(UpdateStore.Installed().Defaults);
+            window.ContentRendered += (_, _) => UpdateStore.SignalReady();
         }
         if (args is ["--demo", "left" or "right"]) window.ConfigureDemo(args[1]);
         if (args is ["--unified-check", var serverPath, var output])
