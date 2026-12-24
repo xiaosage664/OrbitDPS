@@ -2,7 +2,7 @@ namespace Fleet;
 
 public static class Endpoints
 {
-    public const string Version = "0.9.6";
+    public const string Version = "0.9.7";
     public static Uri Public(string domain)
     {
         domain = domain.Trim().ToLowerInvariant();

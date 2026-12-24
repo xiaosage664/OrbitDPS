@@ -11,6 +11,10 @@ int Option(string name, int fallback, int min, int max)
 int port = Option("--port", 18769, 0, 65535);
 int publicArg = Array.IndexOf(args, "--public-host");
 string? publicHost = publicArg < 0 ? null : Endpoints.Public(args.ElementAtOrDefault(publicArg + 1) ?? "").Host;
+bool demo = args.Contains("--admin-demo");
+bool localAdmin = demo || args.Contains("--admin-local");
+if (localAdmin && publicHost != null) throw new ArgumentException("Local admin is forbidden in public mode");
+var access = AdminAccess.Configure(publicHost);
 var sources = new RemoteLimits();
 int capacity = Option("--rooms", 8, 1, 64);
 int connections = Option("--connections", 640, 1, 16384);
@@ -19,7 +23,8 @@ int timeout = Option("--owner-timeout", 600, 2, 86400);
 int dataArg = Array.IndexOf(args, "--data");
 if (dataArg >= 0 && (dataArg + 1 == args.Length || args[dataArg + 1].StartsWith("--")))
     throw new ArgumentException("--data requires a directory");
-string? path = dataArg >= 0 ? args[dataArg + 1] : port == 0 ? null :
+if (demo && dataArg >= 0) throw new ArgumentException("Demo cannot use a data directory");
+string? path = demo ? null : dataArg >= 0 ? args[dataArg + 1] : port == 0 ? null :
     Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OrbitFleetDps", "Server", port.ToString());
 if (publicHost != null && path == null) throw new ArgumentException("Public mode requires persistent storage");
 RoomStore? database = null;
@@ -57,7 +62,7 @@ using var process = System.Diagnostics.Process.GetCurrentProcess();
 using var monitorStream = typeof(RoomRegistry).Assembly.GetManifestResourceStream("OrbitServer.Monitor.html")!;
 string monitor = new StreamReader(monitorStream).ReadToEnd();
 var samples = new Queue<object>();
-long sampled = Environment.TickCount64, sent = 0;
+long started = Environment.TickCount64, sampled = started, sent = 0, received = 0, previousReceived = 0;
 double processor = process.TotalProcessorTime.TotalMilliseconds;
 void Sample()
 {
@@ -67,10 +72,12 @@ void Sample()
     process.Refresh();
     var current = process.TotalProcessorTime.TotalMilliseconds;
     var counters = registry.Counters();
+    var incoming = Interlocked.Read(ref received);
     var point = new {
         utc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), rooms = counters.Rooms, online = counters.Online,
         cpu = Math.Round(100 * (current - processor) / ms / Environment.ProcessorCount, 1),
         rss = Math.Round(process.WorkingSet64 / 1048576d, 1),
+        upload = Math.Round((incoming - previousReceived) * 8 / ms / 1000, 3),
         mbps = Math.Round((counters.Bytes - sent) * 8 / ms / 1000, 3)
     };
     lock (samples)
@@ -78,11 +85,19 @@ void Sample()
         samples.Enqueue(point);
         if (samples.Count > 60) samples.Dequeue();
     }
-    sampled = now; sent = counters.Bytes; processor = current;
+    sampled = now; sent = counters.Bytes; previousReceived = incoming; processor = current;
 }
+var admin = new AdminPanel(access, localAdmin, demo, registry, () =>
+{
+    object[] history;
+    lock (samples) history = samples.ToArray();
+    return new { version = Endpoints.Version, capacity, connections, uptime = (Environment.TickCount64 - started) / 1000,
+        persistent = store != null, history, rooms = registry.Overview() };
+});
 app.Use(async (ctx, next) =>
 {
     var req = ctx.Request;
+    if (admin.Handles(req)) { await admin.Handle(ctx); return; }
     // Local-only even when the public gateway is enabled. No forwarding or room credentials.
     if (req.Path == "/monitor" || req.Path == "/monitor/data")
     {
@@ -167,14 +182,16 @@ app.MapPost("/rooms/{id}/{action}", async (string id, string action, HttpContext
     }
     return registry.Command(id, ctx.Request.Headers.Authorization.ToString(), action, name, RemoteLimits.For(ctx)?.InvalidCommands);
 });
-app.MapGet("/fleet", (HttpContext ctx) => !joins.Allow() ? Results.StatusCode(429).ExecuteAsync(ctx) : Server.ServeFleet(ctx, registry.Resolve, registry.CountBytes, probe: id => Guid.TryParseExact(id, "N", out _), admitFailure: (RemoteLimits.For(ctx)?.InvalidJoins ?? invalidJoins).Allow, stopping: app.Lifetime.ApplicationStopping));
+app.MapGet("/fleet", (HttpContext ctx) => !joins.Allow() ? Results.StatusCode(429).ExecuteAsync(ctx) : Server.ServeFleet(ctx, registry.Resolve, registry.CountBytes, probe: id => Guid.TryParseExact(id, "N", out _), admitFailure: (RemoteLimits.For(ctx)?.InvalidJoins ?? invalidJoins).Allow, stopping: app.Lifetime.ApplicationStopping, onReceived: n => Interlocked.Add(ref received, n)));
 await app.StartAsync();
 Console.WriteLine($"ORBIT_READY {app.Urls.Single()}");
 Console.WriteLine(store == null ? "临时服务，不保存数据" : $"已恢复 {recovered} 个房间 · 数据目录 {path}");
 Console.WriteLine($"{publicHost ?? "本机"} 多房间服务 · 最多 {capacity} 个房间 / {connections} 个连接 · Ctrl+C 停止");
+if (demo) _ = DemoFleets.Run(registry, app.Urls.Single(), app.Lifetime.ApplicationStopping);
+if (localAdmin) Console.WriteLine($"Admin: {app.Urls.Single()}/admin");
 if (publicHost == null && OperatingSystem.IsWindows() && args.Contains("--open"))
 {
-    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(app.Urls.Single()) { UseShellExecute = true }); }
+    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(app.Urls.Single() + (demo ? "/admin" : "")) { UseShellExecute = true }); }
     catch (System.ComponentModel.Win32Exception) { Console.WriteLine("请在浏览器打开上方地址。"); }
 }
 if (args.Contains("--stop-on-stdin") && Console.IsInputRedirected)

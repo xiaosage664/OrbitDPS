@@ -2,19 +2,19 @@
 
 EVE Online 国际服舰队的实时伤害与主动远程维修排行榜。Windows 客户端读取本机中英文战斗日志，支持多角色、悬浮窗、个人高亮和精简榜单。Linux 服务端维护多个独立房间，支持房主转让、移除、恢复及邀请轮换。
 
-## v0.9.6 更新
+## v0.9.7 更新
 
-新增主动维修榜、客户端往返延迟显示、本机服务监控和可编辑的公网域名。主界面和精简榜均支持切换 DPS / RPS。启动时默认不置顶。优化入房与战斗数据同步。
+新增独立的网页版管理后台，支持实时流量、CPU、内存、在线角色、房间搜索、DPS 与 RPS 统计及确认解散。公网后台默认关闭，启用时需要 Cloudflare Access 及服务端邮箱白名单。Windows 本机包可运行 AdminDemo.cmd 查看临时演示，演示进程不读取游戏日志。
 
-**协议已更新。** 请结束战斗后使用新版 Linux 包中的 update.sh，所有成员同时换用 v0.9.6 客户端。详见 [升级与回退说明](Deploy/Upgrade-0.9.6.md)。
+**请同步升级客户端与服务端。** 结束战斗后，先升级玩家服务，再单独启用后台。参阅[升级与回退](Deploy/Upgrade-0.9.7.md)和[管理员配置](Deploy/Admin.md)。
 
 ## 快速开始
 
 | 用途 | 文件 | 如何启动 |
 | --- | --- | --- |
-| 管理员部署 | Orbit-Server-v0.9.6-linux-x64.tar.gz | 按 [Ubuntu 部署指南](Deploy/README.md) 配置独立服务器 |
-| 舰队成员 | Orbit-Client-v0.9.6-win-x64.zip | 完整解压，双击 Public.cmd，填写服务器域名 |
-| 单机模拟 | Orbit-Local-v0.9.6-win-x64.zip | 完整解压，双击 Demo.cmd 打开两个模拟窗口 |
+| 管理员部署 | Orbit-Server-v0.9.7-linux-x64.tar.gz | 按 [Ubuntu 部署指南](Deploy/README.md) 配置独立服务器 |
+| 舰队成员 | Orbit-Client-v0.9.7-win-x64.zip | 完整解压，双击 Public.cmd，填写服务器域名 |
+| 单机模拟 | Orbit-Local-v0.9.7-win-x64.zip | 完整解压，双击 Demo.cmd 打开两个模拟窗口 |
 
 从 [Releases](../../releases) 下载程序和 SHA256.txt。所有示例域名都是占位符，项目不提供公共服务器。每个用户均可开房，参与者需使用同一服务端。请从可信来源获取配置，只填域名，不加协议、端口或路径。
 
@@ -38,8 +38,8 @@ EVE Online 国际服舰队的实时伤害与主动远程维修排行榜。Window
 ./build-linux.ps1
 ~~~
 
-第一个脚本生成 Windows 统一客户端、联测服务和测试程序，包含两房间负载测试。第二个脚本交叉构建 Linux x64 独立服务并下载校验 Caddy。产物位于 out/v0.9.6。可在 Unified/server.txt 中预填可信域名，手动保存的同版本设置优先。
+第一个脚本生成 Windows 统一客户端、联测服务和测试程序，包含两房间负载测试。第二个脚本交叉构建 Linux x64 独立服务并下载校验 Caddy。产物位于 out/v0.9.7。可在 Unified/server.txt 中预填可信域名，手动保存的同版本设置优先。
 
 ## 许可证
 
-本项目原创代码采用 [MIT](LICENSE) 协议。Caddy、.NET、SQLite 及其他依赖沿用各自许可，参见发行包中的声明和 [SQLite 相关许可](Central/SQLite-NOTICES.txt)。Core/ShipNames.txt 中的舰船名称来自 CCP EVE Online 静态数据，相关权利归 CCP 所有。本项目是非官方独立工具，游戏和商标权利归其各自权利人所有。
+IdentityModel 依赖的许可见 [Microsoft IdentityModel](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/blob/dev/LICENSE)。本项目原创代码采用 [MIT](LICENSE) 协议。Caddy、.NET、SQLite 及其他依赖沿用各自许可，参见发行包中的声明和 [SQLite 相关许可](Central/SQLite-NOTICES.txt)。Core/ShipNames.txt 中的舰船名称来自 CCP EVE Online 静态数据，相关权利归 CCP 所有。本项目是非官方独立工具，游戏和商标权利归其各自权利人所有。

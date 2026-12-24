@@ -1,4 +1,4 @@
-﻿Orbit DPS v0.9.6 Windows 公网客户端
+﻿Orbit DPS v0.9.7 Windows 公网客户端
 
 完整解压，双击 Public.cmd。在大厅「服务器域名」填写管理员提供的可信域名，按回车或点「保存」。
 检查连接、开房和加入时也会自动保存有效格式的域名。同版本下次启动优先读取当前 Windows 用户保存的域名，未保存时读取 Client/server.txt。

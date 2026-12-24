@@ -40,6 +40,37 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store)
         lock (rooms) return (rooms.Count, rooms.Values.Sum(e => e.Room.OnlineCount), Interlocked.Read(ref bytes));
     }
 
+    public object[] Overview()
+    {
+        lock (rooms)
+        {
+            return rooms.Select(pair =>
+            {
+                var e = pair.Value;
+                var b = e.Room.Snapshot();
+                return (object)new {
+                    id = pair.Key, created = e.Created, round = b.Round, state = b.State.ToString(),
+                    seconds = b.Seconds, online = b.Rows.Count(x => x.Online), seats = b.Rows.Length,
+                    dps = b.Rows.Sum(x => x.Recent) / 30d, rps = b.Rows.Sum(x => x.RecentRepairs) / 30d,
+                    damage = b.Rows.Sum(x => x.Total), repairs = b.Rows.Sum(x => x.Repairs)
+                };
+            }).ToArray();
+        }
+    }
+
+    public int AdminClose(string id, string confirmation)
+    {
+        lock (rooms)
+        {
+            if (!rooms.TryGetValue(id, out var e)) return 404;
+            var b = e.Room.Snapshot();
+            if (confirmation != $"{id}:{b.Round}:{b.State}") return 409;
+            e.Room.Close();
+            Remove(id);
+            return 204;
+        }
+    }
+
     public Room? Resolve(string invite)
     {
         lock (rooms)

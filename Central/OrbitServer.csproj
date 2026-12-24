@@ -1,14 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>$(FrameworkBase)</TargetFramework>
-    <Version>0.9.6</Version>
+    <Version>0.9.7</Version>
     <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.5"/>
     <ProjectReference Include="../Core/Core.csproj"/>
+    <None Update="IdentityModel-LICENSE.txt" CopyToPublishDirectory="PreserveNewest"/>
     <None Update="SQLite-NOTICES.txt" CopyToPublishDirectory="PreserveNewest"/>
     <EmbeddedResource Include="Control.html"/>
     <EmbeddedResource Include="Monitor.html"/>
+    <EmbeddedResource Include="Admin.html"/>
+    <InternalsVisibleTo Include="AdminChecks"/>
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0"/>
   </ItemGroup>
 </Project>

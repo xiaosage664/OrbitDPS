@@ -1,14 +1,16 @@
-# Orbit DPS v0.9.6 · Linux x64 部署指南
+# Orbit DPS v0.9.7 · Linux x64 部署指南
 
 本包供小范围联测，包含 .NET 10 独立运行包、SQLite 和 Caddy 2.11.9。无需 Windows 房主开服。服务器自行维护多个房间，任何连接者均能申请开房。尚无账号认证，凭证与限流无法防止伪造伤害或分布式滥用。先邀请可信队员，观察资源与流量再扩大范围。
 
 ## 管理员实时监控
 
+新版可选独立的 Cloudflare Access 管理站点，默认关闭。详见 [后台说明](Admin.md)。原有只读接口保留。
+
 服务端只在回环入口提供只读监控。Linux 管理员可在自己电脑运行 `ssh -N -L 127.0.0.1:18770:127.0.0.1:18769 user@SERVER_IP`，保持连接并访问 http://127.0.0.1:18770/monitor 。不要将监控路径或 18769、18770 暴露到公网。约每秒采样，保留最近 60 次。CPU 占比按 OrbitServer 可用核数归一化，内存为该进程常驻集，榜单下行为应用数据，不含系统、Caddy 或 TLS 流量。连接数统计在线角色。
 
-## 从 v0.9.5 升级
+## 从 v0.9.6 升级
 
-在空目录解压新版并执行 sudo bash update.sh，保留原有 18769 端口、Caddyfile、域名和数据库。不要重复运行 install.sh。原版 Caddyfile 已覆盖 X-Orbit-Source 为 {remote_host}，升级时不要把它换成用户提交的头。若网关曾自行修改，先确认保留此设置，并允许 CF-Connecting-IP、CF-Connecting-IPv6 透传。只允许本机可信服务访问后端。客户端和服务端都需要更新到 v0.9.6。不要在战斗期间升级。
+在空目录解压新版并执行 sudo bash update.sh，保留原有 18769 端口、Caddyfile、域名和数据库。不要重复运行 install.sh。原版 Caddyfile 已覆盖 X-Orbit-Source 为 {remote_host}，升级时不要把它换成用户提交的头。若网关曾自行修改，先确认保留此设置，并允许 CF-Connecting-IP、CF-Connecting-IPv6 透传。只允许本机可信服务访问后端。客户端和服务端都需要更新到 v0.9.7。不要在战斗期间升级。
 
 检查 /healthz 中 version 和 route。橙云正常回源显示 cloudflare，直连显示 direct。此接口不返回玩家 IP。若启用了缓存规则，应排除 /healthz、/rooms、/rooms/* 和 /fleet，允许 WebSocket，避免对客户端接口使用浏览器交互式验证。
 
@@ -26,7 +28,7 @@
 在 Windows PowerShell 切换到压缩包所在目录，把用户名和服务器地址换成实际值。
 
 ~~~powershell
-scp .\Orbit-Server-v0.9.6-linux-x64.tar.gz user@SERVER_IP:~/
+scp .\Orbit-Server-v0.9.7-linux-x64.tar.gz user@SERVER_IP:~/
 ssh user@SERVER_IP
 ~~~
 
@@ -36,15 +38,15 @@ ssh user@SERVER_IP
 sudo apt-get update
 sudo apt-get install -y curl ca-certificates iproute2 libicu74 libssl3t64 libsqlite3-0 libstdc++6 zlib1g
 getent ahostsv4 rooms.example.com
-mkdir -p ~/orbit-v096
-tar -xzf ~/Orbit-Server-v0.9.6-linux-x64.tar.gz -C ~/orbit-v096
-cd ~/orbit-v096
+mkdir -p ~/orbit-v097
+tar -xzf ~/Orbit-Server-v0.9.7-linux-x64.tar.gz -C ~/orbit-v097
+cd ~/orbit-v097
 sudo bash install.sh rooms.example.com
 sudo systemctl status orbitdps orbitproxy --no-pager
 curl -fsS https://rooms.example.com/healthz
 ~~~
 
-两项服务都应为 active。Caddy 首次申请证书可能需要等待。健康检查应返回 version 为 0.9.6、status 为 ok、persistent 为 true 且 publicHost 对应部署域名。根目录返回 404 属正常现象。切勿忽略证书错误。详见 [Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https) 和 [反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)。
+两项服务都应为 active。Caddy 首次申请证书可能需要等待。健康检查应返回 version 为 0.9.7、status 为 ok、persistent 为 true 且 publicHost 对应部署域名。根目录返回 404 属正常现象。切勿忽略证书错误。详见 [Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https) 和 [反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)。
 
 ## 3. 两台电脑实测
 

@@ -1,4 +1,4 @@
 @echo off
 cd /d "%~dp0..\"
-"out\v0.9.6\Server\OrbitServer.exe" --open
+"out\v0.9.7\Server\OrbitServer.exe" --admin-local --open
 if errorlevel 1 pause

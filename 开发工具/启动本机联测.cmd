@@ -1,2 +1,2 @@
 @echo off
-call "%~dp0..\out\v0.9.6\Demo.cmd"
+call "%~dp0..\out\v0.9.7\Demo.cmd"

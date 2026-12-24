@@ -30,7 +30,7 @@ public sealed class Server(Room room, bool probeOnly = false) : IAsyncDisposable
 
     // Keep the /fleet handshake and binary frames compatible with the desktop clients.
     public static async Task ServeFleet(HttpContext ctx, Func<string, Room?> resolve,
-        Action<int> onSent, Func<string, bool>? probe = null, Func<bool>? admitFailure = null, CancellationToken stopping = default)
+        Action<int> onSent, Func<string, bool>? probe = null, Func<bool>? admitFailure = null, CancellationToken stopping = default, Action<int>? onReceived = null)
     {
         if (!ctx.WebSockets.IsWebSocketRequest || ctx.Request.Headers.ContainsKey("Origin")) { ctx.Response.StatusCode = 403; return; }
         using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
@@ -38,7 +38,9 @@ public sealed class Server(Room room, bool probeOnly = false) : IAsyncDisposable
         var ct = lifetime.Token; Room? target = null; Member? p = null; int gen = 0;
         try
         {
-            var h = JsonSerializer.Deserialize<Hello>(await Wire.Read(ws, ct, 1024))!;
+            var greeting = await Wire.Read(ws, ct, 1024);
+            onReceived?.Invoke(greeting.Length);
+            var h = JsonSerializer.Deserialize<Hello>(greeting)!;
             if (h is { Key: "", Name: "", Id.Length: 32 })
             {
                 bool matched = probe?.Invoke(h.Id) == true;
@@ -83,6 +85,7 @@ public sealed class Server(Room room, bool probeOnly = false) : IAsyncDisposable
                 prev = b;
                 var incoming = await Wire.Read(ws, ct, 24576);
                 received = Wire.Microseconds;
+                onReceived?.Invoke(incoming.Length);
                 var batch = JsonSerializer.Deserialize<Batch>(incoming)!;
                 if (batch is not { Hits.Length: <= 180 }) return;
                 stamp = batch.Stamp;

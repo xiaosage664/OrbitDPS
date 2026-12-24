@@ -6,12 +6,14 @@ if (Test-Path .sdk/dotnet.exe) {
     $env:DOTNET_ROOT = "$PSScriptRoot\.sdk"
     $env:Path = "$env:DOTNET_ROOT;$env:Path"
 }
-$release = 'out/v0.9.6'
+$release = 'out/v0.9.7'
 foreach ($entry in @(@('Unified','Client'),@('Central','Server'),@('Checks','Tools'))) {
     dotnet publish $entry[0] -c Release -r win-x64 --self-contained -o "$release/$($entry[1])" --disable-build-servers -p:UseSharedCompilation=false
     if ($LASTEXITCODE) { throw 'Publish failed' }
 }
-Copy-Item Unified/Start.cmd,Unified/Demo.cmd,Unified/Server.cmd,Unified/Public.cmd,Unified/README.md,"开发工具/启动服务监控.cmd" $release -Force
+dotnet run --project AdminChecks -c Release
+if ($LASTEXITCODE) { throw 'Admin authorization failed' }
+Copy-Item Unified/AdminDemo.cmd,Unified/Start.cmd,Unified/Demo.cmd,Unified/Server.cmd,Unified/Public.cmd,Unified/README.md,"开发工具/启动服务监控.cmd","开发工具/打开本机管理后台.cmd" $release -Force
 & "$release/Tools/Checks.exe"
 if ($LASTEXITCODE) { throw 'Regression failed' }
 & "$release/Tools/Checks.exe" member-check "$release/Client/Orbit.dll"

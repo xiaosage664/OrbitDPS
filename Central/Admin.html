@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orbit · 舰队管理</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eaf2ff;background:#0a101b;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{width:min(1180px,92%);margin:auto}header{background:#101928;border-bottom:1px solid #243044}header>div,.line,.tools,.brand,.user,.title,.badge,.foot,.row,.kpis{display:flex;align-items:center;gap:12px}
+header>div,.line,.row,.foot{justify-content:space-between}header>div{height:68px}.brand{font-size:15px}.brand b{font:bold 20px Arial;letter-spacing:1px}.brand svg{color:#82beff}.brand span{padding-left:18px;border-left:1px solid #35425a;color:#b7c6dc}
+.user{color:#b5c5db;font-size:13px;min-width:0}#who{white-space:nowrap;max-width:36vw;text-overflow:ellipsis;overflow:hidden}
+a{color:#8ec3ff;text-decoration:none}a:hover{text-decoration:underline}
+main{padding:32px 0 24px}h1,h2,p{margin:0}h1{font-size:26px}h2{font-size:19px}small,.muted,.foot{color:#93a7c3;font-size:13px}.badge{display:inline-flex;gap:7px;color:#6fe0c0;font-size:12px;background:#102e2c;padding:4px 10px;border-radius:14px}
+.badge:before{content:"";height:6px;width:6px;border-radius:50%;background:currentColor}.warn{color:#ffc788;background:#372a21}
+#summary{margin-top:6px}.kpis{gap:24px}.kpis strong{font-size:22px;margin-left:8px;color:white}.kpis small{font-size:14px}
+#charts{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:22px 0 30px}
+article,.panel,dialog{background:#121d2d;border:1px solid #26354a;border-radius:14px}
+article{overflow:hidden;padding:17px 19px 0;min-width:0}article .row{color:#b2c2d8;font-size:13px}article b{font-weight:600;font-size:29px;letter-spacing:-.6px}article small{margin-left:7px}article svg{width:100%;height:71px;display:block;margin-top:8px}article i{font-size:11px;color:#91a6c4;font-style:normal}
+.panel{overflow:hidden}.panel>.line{padding:18px 20px;flex-wrap:wrap}.title span{background:#24364e;color:#aacffe;border-radius:7px;padding:1px 9px;font-size:13px}
+button,input,select{font:inherit;background:#0e1827;border:1px solid #30425a;color:#d7e5f7;border-radius:7px;padding:7px 12px;min-width:0}
+input{width:177px}input::placeholder{color:#8da0ba}button,select{cursor:pointer}button:hover{background:#253850}button:disabled{opacity:.45;cursor:default}
+.panel{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{padding:15px 12px;border-top:1px solid #243248;text-align:right}th{font-size:12px;font-weight:500;color:#9bafcb;background:#162337;padding-block:11px}
+th:first-child,td:first-child{padding-left:21px;text-align:left}th:last-child,td:last-child{padding-right:21px}td:first-child{font:600 14px Consolas,monospace;color:#deebff}td:nth-child(5){color:#91c6ff}td:nth-child(6){color:#70e0bf}
+tr:hover td{background:#162338}.state{display:inline-block;font:12px/1.6 "Microsoft YaHei";padding:3px 10px;border-radius:6px;color:#b2bed0;background:#243145}.Running{color:#71e0bb;background:#153730}.Paused{color:#ffc180;background:#3a3027}.Ready{color:#97caff;background:#1b3350}
+.close{color:#ff9eaa;padding:4px 11px;border-color:#563342;background:#291f2c;font-size:13px}.close:hover{background:#512635}
+.foot{margin-top:16px;font-size:12px;flex-wrap:wrap}#empty{text-align:center;padding:32px;color:#91a5c1}
+dialog{width:min(420px,92%);padding:25px;color:white}dialog::backdrop{background:#030914bb}dialog p{color:#c0cde0;margin:16px 0}dialog input{width:100%}dialog .tools{justify-content:end;margin-top:20px}#confirm{background:#bb4158;color:white}#error{color:#ffb3a7;margin-top:12px}#toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#20453e;padding:12px 22px;border-radius:10px}
+[hidden]{display:none!important}
+@media(max-width:980px){#charts{grid-template-columns:repeat(2,1fr)}.kpis{gap:12px}td,th{padding:12px 7px;font-size:13px}}
+@media(max-width:820px){
+main{padding:18px 0}header>div{height:56px}.brand span{display:none}.brand{gap:6px}.brand b{font-size:17px}.user{gap:7px}.user .badge{font-size:11px}
+h1{font-size:22px}main>.line{display:block}.kpis{margin-top:10px;justify-content:space-between}.kpis strong{font-size:19px}#charts{margin:14px 0 20px;gap:10px}article{padding:12px 12px 0}article b{font-size:22px}article svg{height:46px}article i{display:none}
+.panel{background:transparent;border:0}.panel>.line{padding:0 0 12px}.tools{gap:6px;width:100%}input{flex:1;width:100px}select,input,button{font-size:13px;padding:7px 9px}
+thead{display:none}tbody,table{display:block}tr{display:grid;grid-template-columns:1fr 1fr 1fr;background:#121d2d;border:1px solid #26354a;border-radius:12px;margin-bottom:10px;padding:12px 14px;gap:12px 5px}td,td:first-child,td:last-child{border:none;padding:0;text-align:left;align-self:center}td:nth-child(2){text-align:center}td:last-child{grid-area:1/3;text-align:right}td:nth-child(n+3):not(:last-child):before{content:attr(data-label);display:block;color:#92a7c5;font-size:11px;margin-bottom:2px}
+td{white-space:normal;overflow-wrap:anywhere;min-width:0}td:nth-child(3){grid-area:2/1}td:nth-child(4){grid-area:3/1}td:nth-child(5){grid-area:2/2}td:nth-child(6){grid-area:2/3}td:nth-child(7){grid-area:3/2}td:nth-child(8){grid-area:3/3}.foot{gap:5px}}
+</style></head>
+<body><header><div><div class="brand"><svg width="32" height="28" viewBox="0 0 32 28" fill="currentColor"><path d="M0 26 12 2h7L7 26zm13 0L25 2h7L20 26z"/></svg><b>ORBIT</b><span>舰队管理后台</span></div>
+<div class="user"><span class="badge" id="status">连接中</span><span id="who"></span><a id="exit" href="/cdn-cgi/access/logout" hidden>退出</a></div></div></header>
+<main><div class="line"><div><div class="title"><h1>服务概览</h1><span id="ver">OrbitServer</span></div><p id="summary" class="muted">正在读取服务状态…</p></div>
+<div class="kpis"><div>在线角色<strong id="online">—</strong></div><div>房间<strong id="rooms">—</strong></div></div></div>
+<p id="error" role="alert" hidden></p><section id="charts"></section>
+<section class="panel"><div class="line"><div class="title"><h2>房间管理</h2><span id="count">0</span></div>
+<div class="tools"><input id="query" type="search" placeholder="搜索房间编号" aria-label="搜索房间编号" maxlength="32"><select id="filter" aria-label="筛选房间状态"><option value="">全部状态</option><option value="Running">交战中</option><option value="Ready">准备中</option><option value="Paused">已暂停</option><option value="Ended">已结束</option></select><button id="refresh">刷新</button></div></div>
+<table><thead><tr><th>房间编号</th><th>状态</th><th>在线 / 席位</th><th>有效时长</th><th>实时 DPS</th><th>实时 RPS</th><th>累计伤害</th><th>累计维修</th><th>管理</th></tr></thead><tbody id="rows"></tbody></table>
+<p id="empty">正在读取房间…</p></section>
+<div class="foot"><span>最近 60 秒 · CPU 和内存仅统计服务进程 · 流量仅统计战斗 WebSocket 载荷</span><span id="clock"></span></div></main>
+<dialog id="modal" aria-labelledby="question"><h2 id="question">确认解散房间？</h2><p id="detail"></p><input id="code" placeholder="输入 8 位房间编号" autocomplete="off" maxlength="8" aria-label="确认房间编号"><p id="failure" role="alert"></p><div class="tools"><button id="cancel">取消</button><button id="confirm" disabled>确认解散</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script nonce="__NONCE__">
+const $=id=>document.getElementById(id),fields=[['cpu','CPU 使用率','%','#85baff'],['rss','常驻内存','MiB','#b8a0ff'],['upload','玩家上行','Mbps','#66dfbf'],['mbps','榜单下行','Mbps','#ffba80']];
+const states={Ready:'准备中',Running:'交战中',Paused:'已暂停',Ended:'已结束'},headers={'X-Orbit-Admin':'1'};
+const fmt=n=>Math.round(n).toLocaleString('en-US'),short=id=>id.slice(0,8).toUpperCase(),duration=n=>[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,'0')).join(':');
+let rooms=[],healthy=false,busy=false,selected=null,posting=false,timer;
+for(const [key,label,unit,c] of fields){
+ const el=document.createElement('article');el.id=key;
+ el.innerHTML='<div class="row"><span>'+label+'</span><i>60 s</i></div><b>—</b><small>'+unit+'</small><svg viewBox="0 0 240 70" preserveAspectRatio="none"><defs><linearGradient id="g'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".28"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><polygon fill="url(#g'+key+')"/><polyline fill="none" stroke="'+c+'" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
+ $('charts').append(el)
+}
+function charts(samples){
+ for(const [key] of fields){
+  let xs=samples.map(x=>x[key]),max=Math.max(.001,...xs)*1.1;
+  $(key).querySelector('i').textContent=xs.length+' s';
+  let pts=xs.map((x,i)=>(i*240/Math.max(1,xs.length-1))+','+(68-x/max*65)).join(' ');
+  $(key).querySelector('b').textContent=xs.length?xs.at(-1).toFixed(key==='cpu'||key==='rss'?1:3):'—';
+  $(key).querySelector('polyline').setAttribute('points',pts);
+  $(key).querySelector('polygon').setAttribute('points',xs.length>1?'0,70 '+pts+' 240,70':'')
+ }
+}
+function draw(){
+ const items=rooms.filter(r=>r.id.includes($('query').value.trim().toLowerCase())&&(!$('filter').value||r.state===$('filter').value));
+ $('count').textContent=items.length;$('empty').hidden=items.length>0;$('empty').textContent=rooms.length?'没有匹配的房间':'当前没有房间';
+ const ids=new Set(items.map(r=>r.id));
+ for(const tr of [...$('rows').children])if(!ids.has(tr.id))tr.remove();
+ for(const r of items){
+  let tr=$(r.id);
+  if(!tr){
+   tr=$('rows').insertRow();tr.id=r.id;
+   for(const th of document.querySelectorAll('th'))tr.insertCell().dataset.label=th.textContent;
+   tr.cells[1].append(document.createElement('span'));
+   const btn=document.createElement('button');btn.className='close';btn.textContent='解散';btn.onclick=()=>openRoom(tr.id);tr.cells[8].append(btn)
+  }
+  const c=tr.cells;c[0].textContent=short(r.id);c[0].title=r.id;
+  c[1].firstChild.className='state '+r.state;c[1].firstChild.textContent=states[r.state];
+  [r.online+' / '+r.seats,duration(r.seconds),fmt(r.dps),fmt(r.rps),fmt(r.damage),fmt(r.repairs)].forEach((v,i)=>c[i+2].textContent=v);
+  c[8].firstChild.disabled=!healthy||posting
+ }
+}
+function check(){
+ const live=selected&&rooms.find(r=>r.id===selected.id);
+ const changed=!live||live.round!==selected.round||live.state!==selected.state;
+ if(!posting&&selected&&!healthy)$('failure').textContent='连接中断，已暂停操作。';
+ if(!posting&&selected&&changed)$('failure').textContent='房间已关闭或状态已变化，请取消后重新选择。';
+ $('confirm').disabled=posting||!healthy||changed||$('code').value.toUpperCase()!==short(selected.id);
+}
+function openRoom(id){
+ selected=rooms.find(r=>r.id===id);if(!selected||!healthy)return;
+ $('detail').textContent='房间 '+short(id)+' · '+states[selected.state]+' · '+selected.online+' 个角色在线。解散会立即断开该房间所有连接，无法恢复。请输入房间编号确认。';
+ $('code').value='';$('failure').textContent='';check();$('modal').showModal();$('code').focus()
+}
+$('cancel').onclick=()=>$('modal').close();
+$('modal').oncancel=e=>{if(posting)e.preventDefault()};
+$('modal').onclose=()=>selected=null;
+$('code').oninput=check;
+$('confirm').onclick=async()=>{
+ check();if($('confirm').disabled)return;
+ let r=selected;posting=true;$('cancel').disabled=true;check();
+ try{
+  let res=await fetch('/admin/rooms/'+r.id+'/close',{method:'POST',redirect:'error',headers:{...headers,'X-Orbit-Confirm':r.id+':'+r.round+':'+r.state},signal:AbortSignal.timeout(8000)});
+  if(res.status!==204)throw Error(res.status===409?'房间状态已变化，请重新确认。':res.status===429?'操作过于频繁，请稍后再试。':'操作未确认，请取消并刷新。');
+  $('modal').close();$('toast').textContent='已解散房间 '+short(r.id);$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,3000)
+ }catch(e){$('failure').textContent=e instanceof TypeError?'连接异常，请刷新后核对房间。':e.message}
+ finally{posting=false;$('cancel').disabled=false;load()}
+};
+async function load(){
+ if(busy||posting)return;
+ busy=true;
+ try{
+  const response=await fetch('/admin/data',{headers,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(7000)});
+  if(!response.ok)throw Error();
+  const {user,mode,data:d}=await response.json();
+  healthy=true;rooms=d.rooms;$('who').textContent=user;$('exit').hidden=mode!=='access';
+  $('ver').textContent='v'+d.version;$('status').textContent=mode==='demo'?'模拟数据':'实时在线';$('status').className='badge';
+  $('summary').textContent='运行 '+duration(d.uptime)+'　·　'+(d.persistent?'持久化已开启':'临时存储')+'　·　每秒更新';
+  $('online').textContent=rooms.reduce((s,r)=>s+r.online,0)+' / '+d.connections;$('rooms').textContent=rooms.length+' / '+d.capacity;
+  $('clock').textContent='更新于 '+new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  $('error').hidden=true;charts(d.history)
+ }catch{
+  healthy=false;$('error').hidden=false;$('error').textContent='无法更新，数据可能已过期。请检查服务或重新加载页面登录。';
+  $('status').textContent='同步中断';$('status').className='badge warn'
+ }finally{busy=false;draw();check()}
+}
+$('filter').onchange=$('query').oninput=draw;$('refresh').onclick=()=>healthy?load():location.reload();
+load();setInterval(()=>{if(!document.hidden)load()},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()})
+</script></body></html>

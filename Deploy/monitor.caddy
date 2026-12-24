@@ -1,0 +1,14 @@
+# Optional second site, separate from the fleet gateway. Protect the whole host with Access.
+https://{$ORBIT_ADMIN_HOST} {
+    tls /etc/orbitdps/admin-tls/origin.pem /etc/orbitdps/admin-tls/origin.key
+    @dashboard path / /admin /admin/*
+    handle @dashboard {
+        reverse_proxy 127.0.0.1:18769 {
+            header_up X-Orbit-Source {remote_host}
+            header_up X-Forwarded-Proto https
+        }
+    }
+    handle {
+        respond 404
+    }
+}
