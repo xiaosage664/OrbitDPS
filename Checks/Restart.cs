@@ -14,7 +14,7 @@ static class Restart
         Console.WriteLine("PASS " + text);
     }
 
-    public static async Task Run(string path)
+    public static async Task Run(string path, string? upgradeTo = null)
     {
         // Replaying a delayed batch must use the original timestamp, even after a long outage.
         long now = 1000;
@@ -104,6 +104,7 @@ static class Restart
             await Stop();
             stop.Cancel();
             await run;
+            if (upgradeTo != null) path = upgradeTo;
             string database = Path.Combine(directory.FullName, "rooms.sqlite3");
             string raw = Encoding.Latin1.GetString(await File.ReadAllBytesAsync(database));
             Check(!raw.Contains(a.Owner) && !raw.Contains(invite) && !raw.Contains("Persisted Pilot"), "no plaintext credentials or pilot name in database");

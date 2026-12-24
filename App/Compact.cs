@@ -84,7 +84,7 @@ public partial class MainWindow
     void MiniDown(object sender, MouseButtonEventArgs e)
     {
         dragStart = null;
-        if (PinMine.IsMouseOver || MiniMetric.IsMouseOver || BackToBoard.IsMouseOver) return;
+        if (MiniHead.IsMouseOver || PinMine.IsMouseOver || MiniMetric.IsMouseOver || BackToBoard.IsMouseOver) return;
         dragStart = e.GetPosition(this);
         if (e.ClickCount >= 2) SetCompact(false);
         e.Handled = true;
@@ -142,7 +142,8 @@ public partial class MainWindow
     void RenderCompact(Board? board, Row[] ranked)
     {
         MiniTotal.Text = board == null ? "—" : board.Rows.Sum(row => row.Live).ToString("N0");
-        compactHeader.Set(false, sort + 2, "#", "角色", "实时", "平均", AmountLabel);
+        compactHeader.Set(false, sort + 2, "#", "角色",
+            SortLabel(0, "实时"), SortLabel(1, "平均"), SortLabel(2, AmountLabel));
         var entries = ranked.Select((pilot, i) => (pilot, rank: i + 1));
         var pinned = pinMine
             ? entries.Where(item => mine.Contains(item.pilot.Name)).OrderByDescending(item => item.pilot.Total)
@@ -195,6 +196,14 @@ public partial class MainWindow
                     cell = new Viewbox { Child = text, StretchDirection = StretchDirection.DownOnly,
                         HorizontalAlignment = i == 0 ? HorizontalAlignment.Center : HorizontalAlignment.Right };
                 cell.Margin = new Thickness(i == 0 || i >= 3 ? 4 : 1, 0, i == 4 ? 6 : 2, 0);
+                if (heading && i >= 2)
+                    cell = new Button
+                    {
+                        Content = cell, Tag = (i - 2).ToString(), Background = Brushes.Transparent,
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                        Padding = new Thickness(0), Margin = new Thickness(0),
+                        ToolTip = "点击排序，再次点击切换升降序"
+                    };
                 SetColumn(cell, i);
                 Children.Add(cell);
             }

@@ -44,6 +44,7 @@ public static class Log
     public static Hit? Parse(string line, out bool unknown, string? listener = null)
     {
         unknown = false;
+        if (line.Length > 8192) { unknown = true; return null; }
         if (line.Length < 30 || !line.StartsWith("[ ")) return null;
         int i = line.IndexOf("(combat)", StringComparison.OrdinalIgnoreCase);
         if (i != 24) return null;
@@ -73,11 +74,17 @@ public static class Log
     public static FileStream Open(string file) => new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
     public static string Name(string file)
     {
-        using var rd = new StreamReader(Open(file), Encoding.UTF8, true);
+        using var stream = new StreamReader(Open(file), Encoding.UTF8, true);
+        var header = new char[8192];
+        using var rd = new StringReader(new string(header, 0, stream.ReadBlock(header, 0, header.Length)));
         for (int i = 0; i < 6 && rd.ReadLine() is string line; i++)
         {
             var m = Regex.Match(line, @"^\s*(?:Listener|收听者|收聽者|监听者)\s*[:：]\s*(.+)$", RegexOptions.IgnoreCase);
-            if (m.Success) return m.Groups[1].Value.Trim();
+            if (m.Success)
+            {
+                var value = m.Groups[1].Value.Trim();
+                return value.Length <= 48 && !value.Any(char.IsControl) ? value : "";
+            }
         }
         return "";
     }
@@ -131,7 +138,9 @@ public sealed class Tail(string file, string name, LogRotation? shared = null)
     public async Task Run(Action<Hit> send, CancellationToken token)
     {
         var dir = Path.GetDirectoryName(file)!;
-        long offset = new FileInfo(file).Length;
+        long offset = -1;
+        try { offset = new FileInfo(file).Length; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { WaitingForLog = true; }
         DateTime started = DateTime.UtcNow;
         int poll = 0;
         while (!token.IsCancellationRequested)
@@ -145,9 +154,11 @@ public sealed class Tail(string file, string name, LogRotation? shared = null)
                 }
                 using (var fs = Log.Open(file))
                 {
-                    if (fs.Length < offset) offset = 0;
+                    long length = fs.Length;
+                    if (offset < 0) offset = length;
+                    if (length < offset) offset = 0;
                     fs.Position = offset;
-                    byte[] data = new byte[Math.Min(262144, fs.Length - offset)];
+                    byte[] data = new byte[Math.Min(262144, length - offset)];
                     int size = fs.Read(data), start = 0;
                     for (int j = 0; j < size; j++)
                     {

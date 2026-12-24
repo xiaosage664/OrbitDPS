@@ -1,2 +1,2 @@
 @echo off
-call "%~dp0..\out\v0.9.8\Public.cmd"
+call "%~dp0..\out\v1.0.0\Public.cmd"

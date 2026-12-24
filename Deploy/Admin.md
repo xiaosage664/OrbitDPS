@@ -1,4 +1,4 @@
-# Orbit v0.9.7 管理后台
+# OrbitDPS v1.0.0 管理后台
 
 ## Windows 本地验证
 
@@ -10,7 +10,7 @@
 
 ## 公网配置（Ubuntu 24.04 标准部署）
 
-先按版本对应的升级指南把玩家服务升级到 v0.9.7，验证玩家域名，保持管理站点默认关闭。以下步骤会再次重启两个服务，请预留停机时间。确保安装了 openssl、curl、util-linux、diffutils。
+先按版本对应的升级指南把玩家服务升级到 v1.0.0，验证玩家域名，保持管理站点默认关闭。以下步骤会再次重启两个服务，请预留停机时间。确保安装了 openssl、curl、util-linux、diffutils。
 
 1. 在 Cloudflare Zero Trust 的 Access controls → Applications 创建 Self-hosted 应用。以 monitor.example.com 为例，只保护管理域名，路径留空，覆盖整个站点。添加 Allow 策略，Include → Emails 仅填写管理员完整邮箱。不要选择 Everyone、Bypass 或整个邮箱域名。选择 Cloudflare 身份登录并启用多因素认证，或通过 Integrations → Identity providers 添加 One-time PIN。务必确认有权限的邮箱与本机配置一致。
 2. Settings 中记下团队域名，例如 myteam.cloudflareaccess.com。编辑应用，从 Additional settings 复制 Application Audience (AUD) Tag。不要用应用 ID 代替 AUD。

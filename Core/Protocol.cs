@@ -8,7 +8,7 @@ public record Row(string Name, long Total, long Recent, bool Online, long Repair
     public double Live => Recent / 30d;
     public double Average(long seconds) => Total / (double)Math.Max(seconds, 1);
 }
-public record Board(int Round, Phase State, long Seconds, Row[] Rows, long Version = 0);
+public record Board(int Round, Phase State, long Seconds, Row[] Rows, long Version = 0, long RetiredDamage = 0, long RetiredRepairs = 0);
 public record Batch(int Round, long Seq, Hit[] Hits, long Stamp = 0);
 
 // Binary deltas refer to exactly one earlier frame. A missing base requires a fresh snapshot.
@@ -19,7 +19,9 @@ public static class Frames
         if (prev?.Round != b.Round || prev.Rows.Length > b.Rows.Length) prev = null;
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms, Encoding.UTF8);
-        w.Write(b.Version); w.Write(prev?.Version ?? 0); w.Write(b.Round); w.Write((byte)b.State); w.Write(b.Seconds); w.Write(b.Rows.Length);
+        w.Write(b.Version); w.Write(prev?.Version ?? 0); w.Write(b.Round); w.Write((byte)b.State); w.Write(b.Seconds); bool retired = b.RetiredDamage != 0 || b.RetiredRepairs != 0;
+        w.Write(retired ? ~b.Rows.Length : b.Rows.Length);
+        if (retired) { w.Write(b.RetiredDamage); w.Write(b.RetiredRepairs); }
         for (int i = 0; i < b.Rows.Length; i++)
         {
             var x = b.Rows[i]; var old = i < (prev?.Rows.Length ?? 0) ? prev!.Rows[i] : null;
@@ -48,7 +50,10 @@ public static class Frames
         if (basis == 0) prev = null;
         else if (prev?.Version != basis) throw new InvalidDataException();
         int round = r.ReadInt32(); var state = (Phase)r.ReadByte(); long time = r.ReadInt64(); int n = r.ReadInt32();
-        if (!Enum.IsDefined(state) || time < 0) throw new InvalidDataException();
+        long damage = 0, repairs = 0;
+        if (n < 0) { n = ~n; damage = r.ReadInt64(); repairs = r.ReadInt64(); }
+        if (damage is < 0 or > long.MaxValue / 2 || repairs is < 0 or > long.MaxValue / 2 ||
+            !Enum.IsDefined(state) || time is < 0 or > 31536000) throw new InvalidDataException();
         if (n < 0 || n > 256 || prev != null && prev.Rows.Length > n) throw new InvalidDataException();
         var rows = new Row[n];
         prev?.Rows.CopyTo(rows, 0);
@@ -66,11 +71,11 @@ public static class Frames
             long latest = (flags & 16) != 0 ? r.Read7BitEncodedInt64() : (old?.RecentRepairs ?? 0) + h;
             rows[i] = new(name, (old?.Total ?? 0) + d, recent, (flags & 1) != 0, (old?.Repairs ?? 0) + h, latest);
         }
-        const long max = long.MaxValue / 256;
+        const long max = long.MaxValue / 512;
         if (rows.Any(x => x == null || x.Name.Length is 0 or > 48 ||
             x.Total is < 0 or > max || x.Recent < 0 || x.Recent > x.Total ||
             x.Repairs is < 0 or > max || x.RecentRepairs < 0 || x.RecentRepairs > x.Repairs))
             throw new InvalidDataException();
-        return new(round, state, time, rows, v);
+        return new(round, state, time, rows, v, damage, repairs);
     }
 }

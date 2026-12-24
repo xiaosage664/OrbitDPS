@@ -1,7 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>$(FrameworkBase)-windows</TargetFramework>
-    <Version>0.9.8</Version>
+    <Version>1.0.0</Version>
+    <ApplicationIcon>../Branding/Orbit.ico</ApplicationIcon>
+    <Product>OrbitDPS</Product>
+    <Company>OrbitDPS contributors</Company>
+    <AssemblyTitle>OrbitDPS</AssemblyTitle>
+    <DebugType>none</DebugType>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
@@ -14,7 +20,7 @@
     <Page Include="../App/HostControls.xaml" Link="HostControls.xaml"/>
     <Page Include="../App/MainWindow.xaml" Link="MainWindow.xaml"/>
     <Compile Include="../App/MainWindow.xaml.cs;../App/Entry.cs;../App/Compact.cs;../App/CompactPreferences.cs;../App/ScoreVisuals.cs"/>
-    <Compile Include="../Core/Endpoints.cs;../Core/Log.cs;../Core/Protocol.cs;../Core/Client.cs;../Core/BattleHistory.cs;../App/HistoryView.cs"/>
+    <Compile Include="../Core/Endpoints.cs;../Core/Log.cs;../Core/Protocol.cs;../Core/Client.cs;../Core/BattleHistory.cs;../App/HistoryView.cs;../App/TrendPlot.cs"/>
     <Using Include="System"/>
     <Using Include="System.Collections.Generic"/>
     <Using Include="System.IO"/>

@@ -23,12 +23,13 @@ public partial class MainWindow : Window
             System.Globalization.DateTimeStyles.None, out var date) ? date.ToString("yyyy-MM-dd") : FileName;
         string FileName => System.IO.Path.GetFileNameWithoutExtension(File).Split('_')[0];
     }
-    readonly Forms.NotifyIcon tray = new() { Icon = System.Drawing.SystemIcons.Application, Text = "Orbit · 双击返回主界面", Visible = true };
+    readonly Forms.NotifyIcon tray = new() { Icon = System.Drawing.SystemIcons.Application, Text = "OrbitDPS · 双击返回主界面", Visible = true };
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(180) };
     string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OrbitFleetDps");
     readonly Dictionary<string, string> ids = new();
     IntPtr handle;
     int sort;
+    bool ascending;
     bool busy, simulate;
     double lobbyHeight;
     CancellationTokenSource? cts;
@@ -56,6 +57,19 @@ public partial class MainWindow : Window
     readonly HashSet<string> mine = new(StringComparer.OrdinalIgnoreCase);
     bool onlyMine;
     BattleHistory? archive;
+    readonly TrendSeries trends = new();
+    readonly TrendPlot chart = new();
+    void ToggleTrend(object sender, RoutedEventArgs e)
+    {
+        bool show = TrendHost.Visibility != Visibility.Visible;
+        TrendHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        TrendButton.Foreground = show ? Ice : Light;
+        if (show)
+        {
+            chart.Set(trends.Points, repairs);
+            Height = Math.Max(Height, Math.Min(630, SystemParameters.WorkArea.Height));
+        }
+    }
     string failure = "", historyError = "";
     string HistoryFolder => Path.Combine(local, "History");
     // A restarted server starts its frame counter over. Offline pilots can retain
@@ -65,7 +79,7 @@ public partial class MainWindow : Window
     void Archive(Board? b)
     {
         if (archive == null || AutoSave.IsChecked != true || b == null) return;
-        try { archive.Save(b, mine); historyError = ""; }
+        try { archive.Save(b, mine, trends); historyError = ""; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { historyError = "战绩写入失败，请检查目录权限"; }
     }
     void SaveCurrent()
@@ -99,7 +113,8 @@ public partial class MainWindow : Window
 #if LOCAL_HOST
             hostLobby.Domain.Text = HostCheck.Normalize(lines[0]);
 #endif
-            BackgroundLevel.Value = Math.Clamp(double.Parse(lines[1]), 0.35, 1);
+            if (double.TryParse(lines[1], out double level) && double.IsFinite(level))
+                BackgroundLevel.Value = Math.Clamp(level, 0.35, 1);
             // v0.7.2 and earlier stored the save flag in the fourth line.
             AutoSave.IsChecked = lines.Length < 3 || lines[lines.Length >= 4 ? 3 : 2] != "False";
         }
@@ -111,7 +126,13 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         SetupBackground();
+        TrendHost.Content = chart;
 #if UNIFIED
+        if (Environment.ProcessPath is string exe)
+        {
+            try { tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(exe) ?? tray.Icon; }
+            catch (Exception ex) when (ex is ArgumentException or IOException or System.ComponentModel.Win32Exception) { }
+        }
         SetupUnified();
 #elif MEMBER
         Edition.Text = "队员版";
@@ -207,7 +228,7 @@ public partial class MainWindow : Window
             foreach (Pilot item in Pilots.Items)
                 if (keep.Contains(item.Name)) Pilots.SelectedItems.Add(item);
             if (keep.Count == 0 && Pilots.Items.Count > 0) Pilots.SelectedIndex = 0;
-            Status.Text = Pilots.Items.Count == 0 ? "未识别角色，请手动选择战斗日志。" : "仅上传所选角色名和伤害统计 · 战绩保存在本机";
+            Status.Text = Pilots.Items.Count == 0 ? "未识别角色，请手动选择战斗日志。" : "仅同步参战角色及伤害、维修统计 · 战绩保存在本机";
         }
         catch { Status.Text = "未找到默认日志目录，请手动选择文件。"; }
     }
@@ -245,6 +266,7 @@ public partial class MainWindow : Window
         ControlSlot.Content = Hosting ? admin : null;
 #endif
         fullMotion.Clear(); miniMotion.Clear();
+        trends.Clear();
         last = null; Lobby.Visibility = Visibility.Collapsed; Panel.Visibility = Visibility.Visible;
         Scroll.ScrollToTop();
         if (resumeCompact) SetCompact(true);
@@ -450,7 +472,19 @@ public partial class MainWindow : Window
         if (last != null) Render(last);
         e.Handled = true;
     }
-    void Sort(object s, RoutedEventArgs e) { sort = int.Parse((string)((Button)s).Tag); if (last != null) Render(last); Scroll.ScrollToTop(); }
+    string SortLabel(int column, string label) =>
+        column == sort ? label + (ascending ? " ↑" : " ↓") : label;
+
+    void Sort(object sender, RoutedEventArgs e)
+    {
+        int column = int.Parse((string)((Button)e.Source).Tag);
+        ascending = sort == column && !ascending;
+        sort = column;
+        if (last != null) Render(last);
+        else if (compact) RenderCompact(null, []);
+        Scroll.ScrollToTop();
+        MiniScroll.ScrollToTop();
+    }
     void FilterClick(object s, RoutedEventArgs e)
     {
         onlyMine = !onlyMine;
@@ -502,8 +536,10 @@ public partial class MainWindow : Window
     void Render(Board b)
     {
         if (last != null && last.Round != b.Round) Archive(last);
-        if (b.State == Phase.Ended && last?.State != Phase.Ended && sort == 0) sort = 2;
-        if (b.State == Phase.Ready && last?.Round != b.Round) sort = 0;
+        if (b.State == Phase.Ended && last?.State != Phase.Ended && sort == 0) (sort, ascending) = (2, false);
+        if (b.State == Phase.Ready && last?.Round != b.Round) (sort, ascending) = (0, false);
+        trends.Observe(b, mine);
+        if (TrendHost.Visibility == Visibility.Visible && !compact) chart.Set(trends.Points, repairs);
         last = b;
         if (b.State == Phase.Ended) Archive(b);
         // Keep last and the archive in the original dual-metric format.
@@ -516,7 +552,10 @@ public partial class MainWindow : Window
         FleetMetric.Text = $"舰队 {Metric} · 30 秒";
         MiniMetricLabel.Text = $"舰队 {Metric} ⇄";
         Total.Foreground = MiniTotal.Foreground = MiniMetricLabel.Foreground = tint;
-        var sorted = b.Rows.OrderByDescending(x => sort == 0 ? x.Recent : x.Total).ThenBy(x => x.Name, StringComparer.Ordinal).ToArray();
+        // Average uses the same elapsed time for every pilot, so it shares the total key.
+        long Score(Row row) => sort == 0 ? row.Recent : row.Total;
+        var sorted = (ascending ? b.Rows.OrderBy(Score) : b.Rows.OrderByDescending(Score))
+            .ThenBy(x => x.Name, StringComparer.Ordinal).ToArray();
         if (compact)
         {
             RenderCompact(b, sorted);
@@ -526,7 +565,7 @@ public partial class MainWindow : Window
         var own = sorted.Where(x => mine.Contains(x.Name)).ToArray();
         Personal.Text = own.Sum(x => x.Live).ToString("N0");
         PersonalLabel.Text = $"本机 {Metric} · {own.Length} 角色";
-        long damage = sorted.Sum(x => x.Total);
+        long damage = sorted.Sum(x => x.Total) + (repairs ? b.RetiredRepairs : b.RetiredDamage);
         Summary.Text = $"第 {b.Round} 场    累计 {damage:N0}    本机贡献 {(damage == 0 ? 0 : own.Sum(x => x.Total) / (double)damage):P1}";
         State.Foreground = b.State == Phase.Running ? Ice : Dim;
         Clock.Text = TimeSpan.FromSeconds(b.Seconds).ToString(@"hh\:mm\:ss");
@@ -538,7 +577,9 @@ public partial class MainWindow : Window
         admin.Go.Content = b.State == Phase.Running ? "暂停" : b.State == Phase.Paused ? "继续" : "开始";
         admin.Go.IsEnabled = b.State != Phase.Ended; admin.Finish.IsEnabled = b.State is Phase.Running or Phase.Paused;
 #endif
-        Live.Content = sort == 0 ? "实时 ↓" : "实时"; Avg.Content = sort == 1 ? "平均 ↓" : "平均"; Sum.Content = sort == 2 ? AmountLabel + " ↓" : AmountLabel;
+        Live.Content = SortLabel(0, "实时");
+        Avg.Content = SortLabel(1, "平均");
+        Sum.Content = SortLabel(2, AmountLabel);
         var headers = new[] { Live, Avg, Sum };
         for (int j = 0; j < headers.Length; j++)
         {

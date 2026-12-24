@@ -8,7 +8,8 @@ save="/var/backups/orbitdps/$stamp"
 install -d -m 700 "$save"
 systemctl stop orbitproxy orbitdps
 trap 'echo "Update interrupted. Backup directory: $save" >&2' ERR
-cp -a /var/lib/orbitdps /etc/orbitdps/server.env /etc/orbitdps/Caddyfile "$save/"
+cp -a /var/lib/orbitdps "$save/"
+cp -a /etc/orbitdps "$save/config"
 cp -a /etc/systemd/system/orbit{dps,proxy}.service "$save/"
 mv "$base/current" "$base/previous-$stamp"
 install -d -m 755 "$base/current"
@@ -20,5 +21,8 @@ chmod 755 "$base/current/server/OrbitServer"
 install -m 644 orbit{dps,proxy}.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl start orbitdps orbitproxy
-systemctl is-active orbitdps orbitproxy
+systemctl is-active --quiet orbitdps
+systemctl is-active --quiet orbitproxy
+curl --noproxy '*' --retry 6 --retry-connrefused --retry-delay 1 -fsS --max-time 5 http://127.0.0.1:18769/monitor/data -o "$save/health.json"
+grep -q '"version":"1.0.0"' "$save/health.json"
 echo "Backup: $save. Previous binaries: $base/previous-$stamp"

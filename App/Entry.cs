@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using Button = System.Windows.Controls.Button;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.IO;
@@ -34,7 +35,7 @@ public partial class MainWindow
         if (args.Length == 2 && args[0] == "--preview")
         {
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            window.Status.Text = "仅上传所选角色名和伤害统计 · 战绩保存在本机";
+            window.Status.Text = "仅同步参战角色及伤害、维修统计 · 战绩保存在本机";
             foreach (var name in new[] { "Nova", "Orion", "Vega" })
             {
                 var p = new Pilot(name, "20261223_1.txt");
@@ -45,7 +46,17 @@ public partial class MainWindow
             window.ShowBoard();
             var rows = new[] { "Orion", "Nova", "Arden", "Mira", "Vega", "Lyra", "Talon", "Iris", "Echo", "Hera" }
                 .Select((name,i) => new Row(name, 945000 - (i*79200), 83550 - (i*7100), true)).ToArray();
+            for (int t=0; t<450; t++)
+            {
+                double wave = Math.Min(1,t/30d) * (0.76 + 0.17*Math.Cos((450-t)/27d) + 0.07*Math.Cos((450-t)/7d));
+                var samples = rows.Select((r,i) => r with { Recent=(long)(r.Recent*wave),
+                    RecentRepairs=(long)(12000*(1+Math.Cos(t/19d+i/3d))) }).ToArray();
+                window.trends.Observe(new Board(1,Phase.Running,t,samples),window.mine);
+            }
             window.Render(new Board(1, Phase.Running, 450, rows));
+            window.ToggleTrend(window,new());
+            window.Save(args[1] + "-trend.png");
+            window.ToggleTrend(window,new());
             window.Status.Text = "预览 · 模拟数据";
             window.Save(args[1] + "-board.png");
             window.Settings.Visibility = Visibility.Visible;
@@ -54,7 +65,34 @@ public partial class MainWindow
             rows = [.. rows, new Row("North Star", 12345678, 6000, true), new Row("Rhea", 30000, 3000, true)];
             window.Render(new Board(1, Phase.Running, 450, rows));
             window.Save(args[1] + "-fleet.png");
+            static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            string FirstName() => (string)((Line)window.Rows.Children[0]).ToolTip;
+            Click(window.Live);
+            window.Render(window.last! with { Seconds = 451 });
+            bool sorted = FirstName() == "Rhea" && (string)window.Live.Content == "实时 ↑";
+            window.Save(args[1] + "-ascending.png");
+            Click(window.Avg);
+            sorted &= FirstName() == "North Star" && (string)window.Avg.Content == "平均 ↓";
+            Click(window.Avg);
+            sorted &= FirstName() == "Rhea" && (string)window.Avg.Content == "平均 ↑";
             window.FilterClick(window, new());
+            sorted &= FirstName() == "Vega";
+            window.SetCompact(true);
+            var miniHeaders = window.compactHeader.Children.OfType<Button>().ToArray();
+            sorted &= window.compactLines[0].PilotName == "Rhea";
+            Click(miniHeaders[2]);
+            sorted &= window.compactLines[0].PilotName == "North Star";
+            Click(miniHeaders[2]);
+            sorted &= window.compactLines[0].PilotName == "Rhea";
+            window.Save(args[1] + "-compact-ascending.png");
+            Click(window.MiniMetric);
+            window.Render(window.last! with { Rows = rows.Select((r,i) => r with { Repairs = i + 1 }).ToArray() });
+            sorted &= window.compactLines[0].PilotName == "Orion";
+            window.SetCompact(false);
+            sorted &= FirstName() == "Nova" && (string)window.Sum.Content == "累计维修 ↑";
+            Click(window.DamageTab);
+            Click(window.Live);
+            window.Render(new Board(1, Phase.Running, 450, rows));
             window.SetCompact(true);
             window.Save(args[1] + "-compact.png");
             bool ok = window.Width == 306 && window.Height == 320 &&
@@ -67,6 +105,13 @@ public partial class MainWindow
             ok &= window.compactLines.Count == 11 && window.PinnedRows.Children.Count == 3 &&
                 window.compactLines.Take(4).Select(x => x.PilotName).SequenceEqual(["North Star","Nova","Vega","Orion"]) &&
                 window.compactLines[0].RankText == "11" && window.compactLines.Select(x => x.PilotName).Distinct().Count() == 11;
+            Click(miniHeaders[0]);
+            sorted &= window.compactLines.Take(4).Select(x => x.PilotName).SequenceEqual(["North Star","Nova","Vega","Rhea"])
+                && window.compactLines[0].RankText == "2";
+            Click(miniHeaders[0]);
+            sorted &= window.compactLines[3].PilotName == "Orion";
+            File.WriteAllText(args[1] + "-sort-check.txt", sorted ? "PASS sorting" : "FAIL sorting");
+            ok &= sorted;
             var updated = rows.ToArray();
             updated[4] = updated[4] with { Total = 13000000 };
             updated[2] = updated[2] with { Name = "Make nightfall" };
@@ -116,8 +161,7 @@ public partial class MainWindow
             window.Height = 70;
             window.Save(args[1] + "-short.png");
             ok &= window.Width == 420 && window.MiniScroll.ScrollableHeight > 0;
-            window.sort = 2;
-            window.Render(window.last!);
+            Click(miniHeaders[2]);
             ok &= window.compactLines[0].PilotName == "North Star";
             window.Render(window.last! with { Rows = rows[..2] });
             ok &= window.compactLines.Count(x => x.Visibility == Visibility.Visible) == 2;

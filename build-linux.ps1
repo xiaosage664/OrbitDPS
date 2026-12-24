@@ -6,7 +6,7 @@ if (Test-Path .sdk/dotnet.exe) {
     $env:DOTNET_ROOT = "$PSScriptRoot\.sdk"
     $env:Path = "$env:DOTNET_ROOT;$env:Path"
 }
-$d = 'out/v0.9.7/Linux'
+$d = 'out/v1.0.0/Linux'
 $cache = '.tmp/public94'
 New-Item -ItemType Directory -Force $cache,$d | Out-Null
 $archive = "$cache/caddy.tar.gz"
@@ -20,10 +20,11 @@ $feeds = @()
 if (Test-Path "$cache/microsoft.netcore.app.runtime.linux-x64.10.0.16.nupkg") {
     $feeds = @('--source',"$PWD/$cache",'--source',"$PWD/.tmp/.nuget/packages",'--source',"$HOME/.nuget/packages")
 }
-dotnet publish Central -c Release -r linux-x64 --self-contained -o "$d/server" --disable-build-servers -p:UseSharedCompilation=false @feeds
+dotnet publish Central -c Release -r linux-x64 --self-contained -o "$d/server" --disable-build-servers -p:UseSharedCompilation=false -p:DebugType=none -m:1 -p:DebugSymbols=false -p:IncludeSourceRevisionInInformationalVersion=false @feeds
 if ($LASTEXITCODE) { throw 'Linux publish failed' }
 Copy-Item Deploy/* $d -Force
+Copy-Item LICENSE "$d/OrbitDPS-LICENSE.txt" -Force
 if (!(Test-Path "$d/server/libe_sqlite3.so")) { throw 'SQLite missing' }
-tar.exe -czf out/v0.9.7/Orbit-Server-v0.9.7-linux-x64.tar.gz -C $d server caddy LICENSE Caddyfile orbitdps.service orbitproxy.service install.sh update.sh README.md monitor.caddy Admin.md admin.sh
+tar.exe -czf out/v1.0.0/Orbit-Server-v1.0.0-linux-x64.tar.gz -C $d server caddy LICENSE OrbitDPS-LICENSE.txt Caddyfile orbitdps.service orbitproxy.service install.sh update.sh README.md monitor.caddy Admin.md admin.sh
 if ($LASTEXITCODE) { throw 'Linux archive failed' }
-Get-FileHash out/v0.9.7/Orbit-Server-v0.9.7-linux-x64.tar.gz
+Get-FileHash out/v1.0.0/Orbit-Server-v1.0.0-linux-x64.tar.gz

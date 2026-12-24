@@ -17,7 +17,7 @@ public partial class MainWindow
             var battles = BattleHistory.Read(HistoryFolder).Take(100).ToArray();
             if (battles.Length == 0)
             {
-                MessageBox.Show(this, "本机暂无战绩。开启自动保存后，结束、重置或离开房间时会记录已收到的统计。", "Orbit · 战绩");
+                MessageBox.Show(this, "本机暂无战绩。开启自动保存后，结束、重置或离开房间时会记录已收到的统计。", "OrbitDPS · 战绩");
                 return;
             }
             var view = HistoryView(battles);
@@ -36,7 +36,7 @@ public partial class MainWindow
         var window = new Window
         {
             Content = root, Background = Brush("#101722"), Foreground = Light, FontSize = 14,
-            Title = "Orbit · 本机战绩", Width = 570, Height = 520, MinHeight = 330, MinWidth = 516,
+            Title = "OrbitDPS · 本机战绩", Width = 630, Height = Math.Min(740, SystemParameters.WorkArea.Height), MinHeight = 480, MinWidth = 516,
             Topmost = this.Topmost, WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         void Top(FrameworkElement element)
@@ -53,9 +53,12 @@ public partial class MainWindow
         var note = new TextBlock { Foreground = Dim, FontSize = 12 };
         Top(note);
         var list = new StackPanel();
-        root.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+
         var mode = new ComboBox { ItemsSource = new[] { "伤害  DPS", "维修  RPS" }, SelectedIndex = repairs ? 1 : 0, Padding = new Thickness(8) };
         Top(mode);
+        var plot = new TrendPlot { Height = 180 };
+        Top(plot);
+        root.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         select.SelectionChanged += (_, _) => ShowScores();
         mode.SelectionChanged += (_, _) => ShowScores();
         void ShowScores()
@@ -64,10 +67,14 @@ public partial class MainWindow
             bool heal = mode.SelectedIndex == 1;
             string metric = heal ? "维修" : "伤害";
             if (heal) b = b with { Scores = b.Scores.Select(x => x with { Damage = x.Repairs }).OrderByDescending(x => x.Damage).ToArray() };
-            var sum = b.Scores.Sum(x => x.Damage);
+            plot.Set(b.Trend ?? Array.Empty<TrendPoint>(), heal);
+            plot.Visibility = b.Trend is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+            var released = heal ? b.RetiredRepairs : b.RetiredDamage;
+            var sum = b.Scores.Sum(x => x.Damage) + released;
             var localDamage = b.Scores.Where(x => x.Mine).Sum(x => x.Damage);
             stats.Text = $"{b.Seconds / 60:D2}:{b.Seconds % 60:D2}    舰队{metric} {sum:N0}    本机 {localDamage:N0}";
             note.Text = b.Finished ? $"按累计{metric}排名 · 高亮为本机角色" : "未收到最终结算 · 以下为本机最后可见数据";
+            if (released > 0) note.Text += $" · 含已释放角色 {released:N0}";
             list.Children.Clear();
             for (int i = -1; i < b.Scores.Length; i++)
             {

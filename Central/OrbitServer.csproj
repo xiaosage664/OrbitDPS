@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>$(FrameworkBase)</TargetFramework>
-    <Version>0.9.7</Version>
+    <Version>1.0.0</Version>
+    <ApplicationIcon>../Branding/Orbit.ico</ApplicationIcon>
+    <Product>OrbitDPS Server</Product>
+    <Company>OrbitDPS contributors</Company>
     <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
   </PropertyGroup>
   <ItemGroup>

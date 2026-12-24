@@ -13,7 +13,7 @@ namespace App;
 sealed class RoomSession
 {
     static readonly HttpClient Api = new(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
-        { Timeout = TimeSpan.FromSeconds(10) };
+        { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 262144 };
     readonly Uri endpoint;
     public readonly string OwnerKey;
     public string Id { get; }
@@ -63,7 +63,8 @@ sealed class RoomSession
         >= 500 => $"HTTP {code} · 网关或源站异常，请联系管理员。",
         _ => $"HTTP {code} · 服务响应异常。"
     };
-    public static async Task<string> Check(Uri endpoint)
+    public static Task<string> Check(Uri endpoint) => CheckHealth(endpoint, null);
+    static async Task<string> CheckHealth(Uri endpoint, Action<string>? reportVersion)
     {
         try
         {
@@ -77,13 +78,14 @@ sealed class RoomSession
             }
             var h = await response.Content.ReadFromJsonAsync<Health>();
             if (h?.Status != "ok") throw new InvalidOperationException("健康检查未通过。");
-            if (h.Version != Fleet.Endpoints.Version)
+            if (h.Version != Fleet.Endpoints.Version && h.Version != "0.9.7")
             {
                 string actual = Version.TryParse(h.Version, out var version) ? "v" + version : "未知";
                 throw new InvalidOperationException($"版本不匹配 · 服务端 {actual}，需要服务端 v{Fleet.Endpoints.Version}");
             }
             if (endpoint.Scheme == "https" && (h.PublicHost != endpoint.Host || !h.Persistent))
                 throw new InvalidOperationException("服务端域名或持久化设置不匹配。");
+            reportVersion?.Invoke(h.Version);
             return h.Route switch { "cloudflare" => "Cloudflare", "direct" => "直连", "local" => "本机", _ => "未知" };
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
@@ -125,9 +127,9 @@ sealed class RoomSession
                     await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = endpoint.Host }, timeout.Token);
                 Pass("证书验证通过");
             }
-            string route;
-            using (var timeout = Begin("HTTPS")) route = await Check(endpoint).WaitAsync(timeout.Token);
-            Pass(route + " · v" + Fleet.Endpoints.Version);
+            string route, serverVersion = "";
+            using (var timeout = Begin("HTTPS")) route = await CheckHealth(endpoint, v => serverVersion = v).WaitAsync(timeout.Token);
+            Pass(route + " · v" + serverVersion + (serverVersion == "0.9.7" ? " · 旧版服务，未启用 5 分钟清理" : ""));
             using (var timeout = Begin("WSS"))
             using (var ws = new ClientWebSocket())
             {

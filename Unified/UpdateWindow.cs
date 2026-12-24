@@ -16,7 +16,7 @@ public partial class MainWindow
     void ConfigureUpdates()
     {
         UpdatePanel.Visibility = Visibility.Visible;
-        UpdateVersion.Text = $"Orbit  v{ReleaseFeed.Current}";
+        UpdateVersion.Text = $"OrbitDPS  v{ReleaseFeed.Current}";
         UpdateNote.Text = "通过 GitHub 检查正式版，仅手动安装。";
         var optOut = Path.Combine(publicRoot!, "disable-update-check");
         AutomaticUpdates.IsChecked = !File.Exists(optOut);

@@ -12,12 +12,13 @@ public sealed class Member(string name, string id)
     internal long CachedAt;
     internal Phase CachedPhase;
     public bool Online;
+    public long? OfflineAt;
     public volatile bool Kicked;
     public string? Agent;
     public readonly Dictionary<long, long> Received = new();
     public readonly Dictionary<long, long> Recent = new();
 }
-public sealed partial class Room(Func<long>? clock = null, bool guarded = false, bool durable = false)
+public sealed partial class Room(Func<long>? clock = null, bool guarded = false, bool durable = false, int idleSeconds = 0)
 {
     public static long Utc() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     public static string Key() => Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
@@ -27,8 +28,40 @@ public sealed partial class Room(Func<long>? clock = null, bool guarded = false,
     readonly List<Member> members = [];
     readonly List<(long start, long stop)> spans = [];
     int round = 1;
-    long emptySince = (clock ?? Utc)();
+    // The sweep uses floored epoch seconds. Round disconnects up so the grace
+    // period cannot expire early even when the transport drops mid-second.
+    static long DeadlineOrigin() => (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+999)/1000;
+    readonly Func<long> mark = clock ?? DeadlineOrigin;
+    long emptySince = (clock ?? DeadlineOrigin)();
     bool closed;
+    public const int SeatLifetime = 300;
+    long retiredDamage, retiredRepairs;
+    readonly HashSet<string> blocked = new();
+    public bool EmptyExpired
+    {
+        get { lock (this) return idleSeconds > 0 && now() - emptySince >= idleSeconds && !members.Any(p => p.Online); }
+    }
+
+    public void ReleaseOffline()
+    {
+        lock (this)
+        {
+            long cutoff = now() - SeatLifetime;
+            // A structural checkpoint must supersede every pending batch indexed by the old roster.
+            for (int i = members.Count - 1; i >= 0; i--)
+            {
+                var p = members[i];
+                if (p.Online || p.OfflineAt is not long since || since > cutoff) continue;
+                p.Generation++;
+                retiredDamage += p.Total;
+                retiredRepairs += p.Repairs;
+                if (p.Kicked && p.Agent != null) blocked.Add(p.Agent);
+                members.RemoveAt(i);
+                Changed(true);
+            }
+        }
+    }
+
     public bool Closed { get { lock (this) return closed; } }
     public bool Close(long? emptyBefore = null)
     {
@@ -62,19 +95,21 @@ public sealed partial class Room(Func<long>? clock = null, bool guarded = false,
             foreach (var m in members.Where(m => (m.Agent ?? ":" + m.Id) == agent))
             {
                 m.Kicked = true;
+                m.OfflineAt ??= mark();
                 m.Online = false;
                 m.Generation++;
             }
             Rotate();
-            if (!members.Any(m => m.Online)) emptySince = now();
+            if (!members.Any(m => m.Online)) emptySince = mark();
         }
     }
     public Member? Join(string invite, string name, string id, string? agent = null)
     {
         lock (this)
         {
-            if (closed || invite != Invite || string.IsNullOrWhiteSpace(name) || name.Length > 48 || name.Any(char.IsControl) || id.Length != 48) return null;
-            if (agent != null && (agent.Length != 48 || !agent.All(char.IsAsciiHexDigit) ||
+            if (closed || EmptyExpired || invite != Invite || string.IsNullOrWhiteSpace(name) || name.Length > 48 || name.Any(char.IsControl) || id.Length != 48) return null;
+            ReleaseOffline();
+            if (agent != null && (blocked.Contains(agent) || agent.Length != 48 || !agent.All(char.IsAsciiHexDigit) ||
                 members.Any(m => m.Kicked && m.Agent == agent))) return null;
             var p = members.Find(x => x.Id == id || x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             if (p == null)
@@ -83,7 +118,8 @@ public sealed partial class Room(Func<long>? clock = null, bool guarded = false,
                 members.Add(p = new(name, id) { Agent = agent });
             }
             else if (p.Kicked || agent != p.Agent || p.Id != id || p.Name != name) return null;
-            Changed(p.Generation == 0);
+            Changed(true);
+            p.OfflineAt = null;
             p.Online = true; p.Generation++; return p;
         }
     }
@@ -91,10 +127,11 @@ public sealed partial class Room(Func<long>? clock = null, bool guarded = false,
     {
         lock (this)
         {
-            if (gen != p.Generation) return;
-            Changed(false);
+            if (gen != p.Generation || !p.Online) return;
+            Changed(true);
+            p.OfflineAt = mark();
             p.Online = false;
-            if (!members.Any(m => m.Online)) emptySince = now();
+            if (!members.Any(m => m.Online)) emptySince = mark();
         }
     }
     public bool Control(string action)
@@ -134,7 +171,7 @@ public sealed partial class Room(Func<long>? clock = null, bool guarded = false,
                     phase = action == "pause" ? Phase.Paused : Phase.Ended;
                     break;
                 case "reset":
-                    phase = Phase.Ready; round++; spans.Clear(); elapsed = 0;
+                    phase = Phase.Ready; round++; retiredDamage = retiredRepairs = 0; spans.Clear(); elapsed = 0;
                     foreach (var p in members) { p.Cached = null; p.Total = p.Repairs = p.Ack = 0; p.RecentRepairs.Clear(); p.Received.Clear(); p.Recent.Clear(); }
                     break;
                 default: return false;
@@ -149,7 +186,7 @@ public sealed partial class Room(Func<long>? clock = null, bool guarded = false,
     }
     long ApplyAt(Member p, int gen, Batch b, long t, bool log)
     {
-        if (closed || gen != p.Generation || round != b.Round) return -1;
+        if (closed || log && !p.Online || gen != p.Generation || round != b.Round) return -1;
         if (b.Seq != p.Ack + 1) return p.Ack;
         if (guarded)
             foreach (var k in p.Received.Keys.Where(k => k < t - 300).ToArray()) p.Received.Remove(k);
@@ -194,7 +231,7 @@ public sealed partial class Room(Func<long>? clock = null, bool guarded = false,
                 return p.Cached = new Row(p.Name, p.Total, phase == Phase.Running ? p.Recent.Values.Sum() : 0, p.Online,
                     p.Repairs, phase == Phase.Running ? p.RecentRepairs.Values.Sum() : 0);
             }).ToArray();
-            return new(round, phase, seconds, rows, ++version);
+            return new(round, phase, seconds, rows, ++version, retiredDamage, retiredRepairs);
         }
     }
 }

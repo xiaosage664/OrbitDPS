@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 
 namespace Fleet;
 
-record Hello(string Key, string Name, string Id, string? Agent = null, int WireVersion = 0);
+record Hello(string Key, string Name, string Id, string? Agent = null, int WireVersion = 0, bool RetiredTotals = false);
 static class Wire
 {
     public static long Microseconds => System.Diagnostics.Stopwatch.GetElapsedTime(0).Ticks / 10;
@@ -27,8 +27,12 @@ static class Wire
         }
         finally { System.Buffers.ArrayPool<byte>.Shared.Return(data, clearArray: limit == 1024); }
     }
-    public static Task Send(WebSocket ws, byte[] data, CancellationToken ct) =>
-        ws.SendAsync(new ArraySegment<byte>(data), WebSocketMessageType.Binary, true, ct);
+    public static async Task Send(WebSocket ws, byte[] data, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(12000);
+        await ws.SendAsync(new ArraySegment<byte>(data), WebSocketMessageType.Binary, true, timeout.Token).ConfigureAwait(false);
+    }
 }
 public sealed class Client(string name, string id)
 {
@@ -72,7 +76,7 @@ public sealed class Client(string name, string id)
                 using var connect = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 connect.CancelAfter(u.IsLoopback ? 2500 : 10000);
                 await ws.ConnectAsync(new Uri(u.GetLeftPart(UriPartial.Path)), connect.Token);
-                await Wire.Send(ws, JsonSerializer.SerializeToUtf8Bytes(new Hello(u.Fragment[1..], name, id, Agent, 2)), ct);
+                await Wire.Send(ws, JsonSerializer.SerializeToUtf8Bytes(new Hello(u.Fragment[1..], name, id, Agent, 2, true)), ct);
                 Board? prev = null;
                 while (!ct.IsCancellationRequested)
                 {
@@ -124,7 +128,10 @@ public sealed class Client(string name, string id)
 #endif
             }
             finally { Connected = false; LatencyMs = -1; }
-            if (!ct.IsCancellationRequested) await Task.Delay(1500, CancellationToken.None);
+            if (!ct.IsCancellationRequested)
+            {
+                try { await Task.Delay(1500, ct); } catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            }
         }
     }
 }

@@ -56,6 +56,7 @@ public partial class MainWindow
         try { File.Delete(FileForRoom(id)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Notify("无法清除失效的恢复记录。"); }
     }
+    static bool ValidKey(string? key) => key is { Length: 48 } && key.All(char.IsAsciiHexDigit);
     void RefreshRecovery()
     {
         actions.Saved.Items.Clear();
@@ -69,14 +70,17 @@ public partial class MainWindow
                 try
                 {
                     if (DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromHours(24)) { File.Delete(path); continue; }
+                    if (new FileInfo(path).Length > 262144) continue;
                     var data = ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser);
                     var saved = JsonSerializer.Deserialize<SavedRoom>(data);
                     if (saved == null || saved.Origin != Endpoint.AbsoluteUri || !Guid.TryParseExact(saved.Id, "N", out _)
-                        || saved.Id != Path.GetFileNameWithoutExtension(path)) continue;
+                        || saved.Id != Path.GetFileNameWithoutExtension(path)
+                        || !ValidKey(saved.Key) || !ValidKey(saved.Agent) || saved.Pilots is not { Count: > 0 and <= 256 }
+                        || saved.Pilots.Any(p => p.Key.Length is 0 or > 48 || !ValidKey(p.Value))) continue;
                     if (Mutex.TryOpenExisting(Marker(saved.Id), out var active)) { active.Dispose(); continue; }
                     actions.Saved.Items.Add(saved);
                 }
-                catch (Exception ex) when (ex is CryptographicException or IOException or JsonException) { continue; }
+                catch (Exception ex) when (ex is CryptographicException or IOException or JsonException or UnauthorizedAccessException) { continue; }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Status.Text = "恢复目录无法读取。"; }
@@ -112,7 +116,7 @@ public partial class MainWindow
         Unlock();
         agent = Token();
         await Clear();
-        Status.Text = "房间继续计分 · 请在 10 分钟内恢复。";
+        Status.Text = "空房或离线席位保留 5 分钟 · 房主恢复上限 10 分钟。";
         busy = false;
     }
     void UpdateRole()

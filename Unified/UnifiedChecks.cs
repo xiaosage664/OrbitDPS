@@ -87,6 +87,16 @@ public partial class MainWindow
                 try
                 {
                     remoteWindow.ConfigurePublic(defaults);
+                    var migratedRoot = Path.Combine(folder.FullName, "migration");
+                    Directory.CreateDirectory(Path.Combine(migratedRoot, "Public"));
+                    File.WriteAllText(Path.Combine(migratedRoot, "Public", "server-domain-0.9.7.txt"), "saved.example.org");
+                    var migrated = new MainWindow { local=migratedRoot };
+                    try
+                    {
+                        migrated.ConfigurePublic(defaults);
+                        Check(migrated.actions.Domain.Text=="saved.example.org","legacy saved domain is retained");
+                    }
+                    finally { migrated.timer.Stop(); migrated.tray.Dispose(); }
                     var editor = remoteWindow.actions;
                     Check(!remoteWindow.ApplyHost() && remoteWindow.remote == null, "missing domain blocks public connection");
                     editor.Domain.Text = " https://ORBIT.INTERNAL/ ";

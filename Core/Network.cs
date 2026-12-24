@@ -74,6 +74,7 @@ public sealed class Server(Room room, bool probeOnly = false) : IAsyncDisposable
                 }
                 // Never acknowledge a batch or a seat until the corresponding transaction is durable.
                 await committed.WaitAsync(ct);
+                if (!h.RetiredTotals) b = b with { RetiredDamage = 0, RetiredRepairs = 0 };
                 byte[] delta = Frames.Pack(b, prev);
                 byte[] msg = new byte[delta.Length + 24];
                 BitConverter.TryWriteBytes(msg.AsSpan(), ack);
@@ -86,8 +87,8 @@ public sealed class Server(Room room, bool probeOnly = false) : IAsyncDisposable
                 var incoming = await Wire.Read(ws, ct, 24576);
                 received = Wire.Microseconds;
                 onReceived?.Invoke(incoming.Length);
-                var batch = JsonSerializer.Deserialize<Batch>(incoming)!;
-                if (batch is not { Hits.Length: <= 180 }) return;
+                var batch = JsonSerializer.Deserialize<Batch>(incoming);
+                if (batch is not { Hits.Length: <= 180 } || batch.Hits.Any(x => x is null)) return;
                 stamp = batch.Stamp;
                 if (batch.Hits.Length > 0) target.Apply(p, gen, batch with { Stamp = 0 });
                 await Task.Delay(b.State == Phase.Running ? 150 : 420, ct);

@@ -16,7 +16,7 @@ public partial class MainWindow
     Uri? remote;
     string? publicRoot;
     Func<Uri, Action<string>, Task<bool>> diagnose = RoomSession.Diagnose;
-    string DomainFile => Path.Combine(publicRoot!, $"server-domain-{Endpoints.Version}.txt");
+    string DomainFile => Path.Combine(publicRoot!, "server-domain.txt");
     Uri Endpoint => remote ?? (publicRoot == null ? new Uri($"http://127.0.0.1:{servicePort}/")
         : throw new InvalidOperationException("请先填写服务器域名。"));
     string EditionName => publicRoot != null ? "公网版" : demo ? "模拟" : "本机版";
@@ -52,7 +52,7 @@ public partial class MainWindow
             agent = Token();
             ids.Clear();
             nextSync = 0;
-            Title = "Orbit · 公网版 · " + target.Host;
+            Title = "OrbitDPS · 公网版 · " + target.Host;
             tray.Text = Title.Length > 62 ? Title[..61] + "…" : Title;
             if (!initial)
             {
@@ -88,11 +88,16 @@ public partial class MainWindow
         local = Path.Combine(publicRoot, "_unconfigured");
         ConfigureUpdates();
         Edition.Text = "公网版";
-        Title = tray.Text = "Orbit · 公网版";
+        Title = tray.Text = "OrbitDPS · 公网版";
         Height = Math.Min(670, SystemParameters.WorkArea.Height);
         actions.ServerEditor.Visibility = Visibility.Visible;
         string host = "";
-        try { host = File.ReadAllText(File.Exists(DomainFile) ? DomainFile : defaults); }
+        try
+        {
+            var legacy = Path.Combine(publicRoot, "server-domain-0.9.7.txt");
+            var source = File.Exists(DomainFile) ? DomainFile : File.Exists(legacy) ? legacy : defaults;
+            if (new FileInfo(source).Length <= 2048) host = File.ReadAllText(source);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         try { actions.Domain.Text = ParseHost(host).Host; }
         catch (FormatException) { actions.Domain.Text = ""; }
@@ -155,7 +160,7 @@ public partial class MainWindow
         actions.Recover.Click += async (_, _) => await Recover();
         manage.Detach.Click += async (_, _) =>
         {
-            if (!commandBusy && !busy && Confirm("暂离后队员继续计分，请在 10 分钟内恢复房间。")) await Detach();
+            if (!commandBusy && !busy && Confirm("空房 5 分钟后解散，离线席位保留 5 分钟。仍有队员时请在房主失联 10 分钟内恢复。")) await Detach();
         };
         manage.Transfer.Click += async (_, _) => await Moderate("transfer");
         manage.RemovePilot.Click += async (_, _) => await Moderate("kick");
@@ -219,7 +224,7 @@ public partial class MainWindow
         while (clients.Values.Any(c => !c.Connected || c.View == null))
         {
             if (clients.Values.Any(c => c.Rejected))
-                throw new InvalidOperationException("加入失败，请检查邀请是否已失效、角色重名或房间已满。");
+                throw new InvalidOperationException("加入失败，请检查邀请和人数。重名角色的离线席位保留 5 分钟。");
             if (Environment.TickCount64 >= deadline)
             {
                 var issue = clients.Values.Select(c => c.Status).FirstOrDefault(s => s.StartsWith("WSS "));

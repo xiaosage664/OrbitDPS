@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OrbitDPS · 1.0.0 使用手册</title>
+<style>
+*{box-sizing:border-box}body{background:#0d141f;color:#dbe9fb;margin:0;font:16px/1.8 'Microsoft YaHei UI',sans-serif}main{max-width:940px;margin:auto;padding:44px 6% 80px}header{border-bottom:1px solid #30435c;padding-bottom:18px}b,strong{color:#fff}small,a,h2{color:#89c4ff}h1{font-size:38px;letter-spacing:-1px;margin:8px 0}h1 i{font-style:normal;color:#6ae4cc}h2{margin-top:40px;font-size:22px}h3{font-size:17px}nav{display:flex;flex-wrap:wrap;gap:8px 20px}a{text-decoration:none}a:hover{text-decoration:underline}code,pre,aside{background:#182638;border-radius:6px}code{padding:2px 5px;overflow-wrap:anywhere}pre,aside{padding:14px 19px;white-space:pre-wrap;overflow-wrap:anywhere}aside{border-left:3px solid #6be6c9}table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid #2a3b52;padding:10px;vertical-align:top}th{color:#78dfcd}td:first-child{width:27%;color:#a8cefa}li{margin:5px 0}footer{color:#9fb4ce;margin-top:38px}@media print{body,*{background:white!important;color:black!important}main{padding:0}nav{display:none}h2,h3{break-after:avoid}tr,aside{break-inside:avoid}}
+</style>
+<main><header><small>WINDOWS x64　 /　1.0.0　 /　使用手册</small>
+<h1><svg width="38" height="31" viewBox="0 0 38 31"><path fill="#8cc5ff" d="M0 31L15 0H23L8 31Z"/><path fill="#70e4be" d="M15 31L30 0H38L23 31Z"/></svg> Orbit<i>DPS</i></h1>
+<p>EVE Online 国际服舰队伤害与主动远程维修排行榜。房主和队员使用同一个客户端。</p>
+<nav><a href="#setup">安装</a><a href="#join">入房</a><a href="#stats">计分</a><a href="#trends">趋势和战绩</a><a href="#room">房间管理</a><a href="#recovery">断线恢复</a><a href="#test">本机模拟</a><a href="#help">排障</a><a href="#admin">管理员</a></nav></header>
+<h2 id="setup">01　安装与更新</h2>
+<ol><li>选择 Windows x64 电脑。核对发行包的 SHA256.txt，在 PowerShell 中运行 <code>Get-FileHash .\Orbit-Setup-v1.0.0-win-x64.exe</code>。本版未做商业代码签名。</li>
+<li>安装版运行 Orbit-Setup，按提示安装到当前用户的 <code>%LOCALAPPDATA%\Programs\OrbitDPS</code>。可选择是否创建桌面快捷方式。使用开始菜单打开公网版。便携版请完整解压 Orbit-Client 到可写目录，再双击 Public.cmd。不要只复制 Orbit.exe。</li>
+<li>启动游戏，选择角色进入太空。在大厅点击「刷新」。默认读取文档目录下的 <code>EVE\logs\Gamelogs</code>，也可用「选择文件」指定多个角色的日志。请确认游戏开启战斗日志写入。仅采集加入后新增的行。</li>
+<li>v0.9.8 公网用户在正式发布后可通过「设置 → 检查更新」升级。新版启动时及每 6 小时检查 GitHub，可关闭。离房后再点「一键更新」。安装失败可重试，关闭程序后将 Client\OrbitUpdates\active.txt 改为 active.bak 可回到最初解压的版本。更早版本请手动下载安装。</li>
+<li>覆盖安装前退出所有窗口。卸载使用 Windows 的「已安装的应用」或安装目录里的 Uninstall.exe。用户数据、手动修改的域名文件和另行下载的更新目录可能保留。不要将个人战绩目录打包给他人。</li></ol>
+<h2 id="join">02　第一次参战</h2>
+<ol><li>在「服务器域名」输入管理员提供的玩家域名，例如 <code>rooms.example.com</code>，按回车保存。只输入域名，不添加端口、路径或邀请。点「检查连接」。</li>
+<li>勾选本机所有参战角色，每个角色占一个席位。同名角色只选最新日志。多人不要使用同一个角色名。中途切换角色要先离房。</li>
+<li><b>房主</b>点「创建房间 → 复制邀请」，私下发送给队员。<b>队员</b>在相同服务器粘贴完整邀请并点「加入房间」。每位成员都能自行开房。</li>
+<li>房主确认人数和角色后点「开始」。暂停期间停止计时和统计。继续后实时窗口重新累计。结束保留本场成绩，重置进入下一场准备状态。重置前等队员收到最终榜。</li></ol>
+<aside>邀请包含入房凭证，只发给可信成员。更换邀请使旧链接失效，已在线成员仍可继续计分。服务不核验游戏身份，榜单不适用于有价值的奖励结算。</aside>
+<h2 id="stats">03　读懂榜单</h2>
+<table><tr><th>指标</th><th>口径</th></tr>
+<tr><td>实时 DPS / RPS</td><td>最近 30 秒的有效伤害或维修量除以 30。刚开始即按 30 秒计算。暂停或结束时实时值为零。</td></tr>
+<tr><td>平均</td><td>累计量除以全舰队有效交战秒数。中途加入也按统一时钟，暂停时间不计。</td></tr>
+<tr><td>累计</td><td>按收到的有效日志统计对所有目标的实际输出伤害，或对其他舰船的主动远程护盾、装甲、结构维修量。受修、自修、传电、建筑和未识别舰型不计维修。</td></tr>
+<tr><td>本机与网络</td><td>本机汇总所有勾选角色；高亮行带左侧标记。网络延迟显示本机已连接角色中的最高往返估计值，不等于日志写入到队友看到的总时间。</td></tr></table>
+<p>主榜和精简榜都可以点击「实时」「平均」或「累计伤害／累计维修」排序。切换列时默认降序（↓），再点同一列切换为升序（↑），再点恢复降序。精简榜显示当前排序的前十名。点「只看本机」筛选主榜。点「精简」或按 Ctrl+M 查看紧凑榜，拖动边缘与四角调整大小。点「置顶自己」将本机角色放到顶部，组内始终按累计量从高到低排列。窗口位置、大小和置顶自己状态可恢复。用「返回」进入主界面。「设置」可调整背景不透明度和窗口置顶。</p>
+<h2 id="trends">04　趋势和战绩</h2>
+<p>完整榜单点「趋势」，切换「伤害 DPS」或「维修 RPS」。蓝色表示舰队 DPS，绿色表示舰队 RPS，金色表示本机。将鼠标移到曲线上读取时间与数值，单击图表切换全场和最近 5 分钟。k 表示千，M 表示百万。</p>
+<p>横轴为有效战斗时间。暂停不采样，晚加入从首次收到的战斗数据开始，断线期间无法补出未观测的曲线。长场自动降低时间分辨率，每场最多 1,800 个采样点。累计数来自服务端，独立于曲线采样。</p>
+<p>默认在结束、重置或离开时保存本机收到的战绩。选择「战绩」查看最近 100 场，可切换伤害与维修。快照不代表最终结算。旧版战绩可查看排名但无曲线。关闭「在本机保存战绩」后不再保存新记录，已有记录保留。模拟模式不保存。</p>
+<h2 id="room">05　房间管理与超时</h2>
+<table><tr><th>v1.0.0 服务端</th><th>实际行为</th></tr>
+<tr><td>离线满 5 分钟</td><td>释放该角色的席位，移出实时排名。已计入的伤害和维修保留在本场舰队累计，新入席从零计分。筛选后可见角色之和可能小于舰队累计。</td></tr>
+<tr><td>空房满 5 分钟</td><td>从建房尚无人连接或最后一人断开开始计时。即使暂停或查询房间状态也会解散。管理后台查询不续期。</td></tr>
+<tr><td>房主失联</td><td>其他角色在线时，房主默认在最后一次心跳后 10 分钟内可恢复。若无人在线，优先受空房 5 分钟限制。最长房间寿命 24 小时。停机时间计入超时。</td></tr></table>
+<p>以服务端检测到断线的时间为准，约每秒检查一次。断网到连接被判定失效还需要时间。暂停、停止输出或没有新增战斗日志并不等于角色离线。</p>
+<p>房主在底部选在线角色可转让房主或移除该窗口所有角色。转让后先等新房主看到控制按钮再离开。移除会自动换邀请。房主确认离开或正常关闭房间将立即解散。需保留房间请选择「暂离」。</p>
+<h2 id="recovery">06　断线恢复和数据</h2>
+<ul><li>短时断网时先保持窗口打开。客户端会重连并重发未确认批次。重连需邀请仍有效，服务会忽略超过 5 分钟的旧记录、超前 2 秒以上的记录及超额输出。每个角色每秒伤害与维修合计上限 1,000 万。</li>
+<li>房主在原 Windows 账户、相同域名和运行模式下重新选择角色日志，在大厅的恢复列表操作。普通队员重新启动后身份可能改变，若重名须等旧席位释放。</li>
+<li>配置、战绩及房主恢复凭证位于 <code>%LOCALAPPDATA%\OrbitFleetDps</code>。公网按 Public 子目录下的域名隔离。恢复凭证使用当前 Windows 用户加密。备份时退出客户端，不要公开恢复文件。</li></ul>
+<h2 id="test">07　本机模拟</h2>
+<p>解压 Orbit-Local。Demo.cmd 打开两名模拟玩家和本机服务，任选一边创建、复制邀请，另一边加入。点开始后两边自动产生伤害和维修。Start.cmd 使用实际游戏日志。AdminDemo.cmd 单独演示管理后台。本机邀请只在同一电脑生效，测试结束后在服务终端按 Ctrl+C 退出。公网版不需要运行本机服务。</p>
+<h2 id="help">08　常见问题</h2>
+<table><tr><th>现象</th><th>建议操作</th></tr>
+<tr><td>没有数据</td><td>核对战斗是否开始、日志文件日期、写入开关和系统时间。确认选的是实际参战角色。维修需有对其他可识别舰船的远程维修记录。</td></tr>
+<tr><td>连接失败</td><td>在大厅点「检查连接」。DNS 失败先核对域名。TCP 失败检查网络线路和 443 端口。TLS 失败核对时间与证书。HTTPS 正常但 WSS 失败时检查代理、网关与 WebSocket 设置。</td></tr>
+<tr><td>入房被拒绝</td><td>检查邀请是否过期、服务器是否一致、是否重名或满 256 席。HTTP 429 表示限流或容量不足，稍后重试。</td></tr>
+<tr><td>日志暂时不可读</td><td>程序会重试。检查文件权限和日志是否切换。缓冲已满时数据可能不全，请保留现场并核对计分。</td></tr>
+<tr><td>更新失败</td><td>确认能连接 GitHub、安装目录可写、磁盘有足够空间、其他客户端已关闭。校验失败请重新下载官方包，不要替换单个 DLL。</td></tr>
+<tr><td>旧版本提示</td><td>新版客户端兼容 v0.9.7 玩家服务，但旧服务没有新版席位规则。更新服务器后旧客户端可能提示版本不匹配，请所有玩家升级。</td></tr></table>
+<h2 id="admin">09　服务器管理员</h2>
+<p>Linux x64 包内的 README.md 提供 Ubuntu 安装、升级、验证、备份与恢复步骤。Admin.md 包含 Cloudflare Access 设置。已有 v0.9.7 服务请在无战斗时先核对备份，执行 update.sh 而非重新安装。保持管理域名与玩家域名分离，勿公开 18769 端口。</p>
+<footer>OrbitDPS 1.0.0 · 本地离线手册 · 可用 Ctrl+P 打印。原创代码使用 MIT 许可。非 CCP 官方产品。</footer></main></html>

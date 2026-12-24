@@ -6,9 +6,9 @@ if (Test-Path .sdk/dotnet.exe) {
     $env:DOTNET_ROOT = "$PSScriptRoot\.sdk"
     $env:Path = "$env:DOTNET_ROOT;$env:Path"
 }
-$release = 'out/v0.9.8'
+$release = 'out/v1.0.0'
 foreach ($entry in @(@('Unified','Client'),@('Central','Server'),@('Checks','Tools'))) {
-    dotnet publish $entry[0] -c Release -r win-x64 --self-contained -o "$release/$($entry[1])" --disable-build-servers -p:UseSharedCompilation=false
+    dotnet publish $entry[0] -c Release -m:1 -p:DebugType=None -p:DebugSymbols=false -r win-x64 --self-contained -o "$release/$($entry[1])" --disable-build-servers -p:UseSharedCompilation=false
     if ($LASTEXITCODE) { throw 'Publish failed' }
 }
 dotnet build UpdateChecks -c Release -m:1 --disable-build-servers -p:UseSharedCompilation=false

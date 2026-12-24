@@ -6,6 +6,18 @@ using System.Net.WebSockets;
 using System.Text.Json;
 
 Console.OutputEncoding = Encoding.UTF8;
+if (args is ["day"])
+{
+    Lifetime.Day();
+    return;
+}
+if (args is ["lifetime", var lifetimeServer])
+{
+    Lifetime.Boundaries();
+    await Lifetime.RealTime(lifetimeServer);
+    return;
+}
+if (args.Length == 0) Lifetime.Boundaries();
 if (args is ["proxy", var proxyServer])
 {
     await ProxyChecks.Run(proxyServer);
@@ -19,6 +31,11 @@ if (args is ["local-tls-load"])
 if (args is ["public-check", var domain])
 {
     await PublicCheck.Run(domain);
+    return;
+}
+if (args is ["upgrade", var oldServer, var newServer])
+{
+    await Restart.Run(oldServer, newServer);
     return;
 }
 if (args is ["restart", var restartPath])
@@ -275,7 +292,11 @@ var own = new HashSet<string> { "Bravo" };
 var finished = new Board(1, Phase.Ended, 30, [new("Alpha", 1200, 0, true), new("Bravo", 600, 0, true)]);
 history.Save(finished with { State = Phase.Ready }, own);
 Check(!BattleHistory.Read(folder).Any(), "skip idle history");
-history.Save(finished, own);
+var trends = new TrendSeries();
+trends.Observe(finished with { State=Phase.Running, Rows=[new("Bravo",600,300,true,140,120)] },own);
+trends.Observe(finished with { State=Phase.Paused },own);
+history.Save(finished, own, trends);
+Check(BattleHistory.Read(folder).Single().Trend is [{Fleet:300,Mine:300,Repairs:120,MyRepairs:120}], "DPS and RPS trend persisted through pause");
 history.Save(finished with { Rows = [new("Bravo", 1450, 0, false), new("Alpha", 1200, 0, true)] }, own);
 var battle = BattleHistory.Read(folder).Single();
 Check(battle.Finished && battle.Scores.First() == new Score("Bravo", 1450, true), "late correction updates same battle");

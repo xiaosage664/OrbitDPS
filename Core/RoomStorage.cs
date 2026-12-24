@@ -5,10 +5,10 @@ namespace Fleet;
 public sealed partial class Room
 {
     public record Seat(string Name, string Id, string? Agent, bool Kicked, long Total, long Ack,
-        Dictionary<long,long> Received, Dictionary<long,long> Recent, long Repairs = 0, Dictionary<long,long>? RecentRepairs = null);
+        Dictionary<long,long> Received, Dictionary<long,long> Recent, long Repairs = 0, Dictionary<long,long>? RecentRepairs = null, long? OfflineAt = null);
     public record Span(long Start, long Stop);
     public record State(string Invite, int Round, Phase Phase, long Start, long Elapsed,
-        Span[] Spans, Seat[] Seats);
+        Span[] Spans, Seat[] Seats, long RetiredDamage = 0, long RetiredRepairs = 0, string[]? Blocked = null);
     public record Change(long At, int Index, Batch Batch);
     public record Frame(long? EmptySince, long Version, State? Base, Change[] Changes);
 
@@ -40,7 +40,8 @@ public sealed partial class Room
                     members.Select(p => new Seat(p.Name, p.Id, p.Agent, p.Kicked, p.Total, p.Ack,
                         p.Received.Where(x => x.Key >= t - 300).ToDictionary(),
                         p.Recent.Where(x => x.Key > t - 30).ToDictionary(), p.Repairs,
-                        p.RecentRepairs.Where(x => x.Key > t - 30).ToDictionary())).ToArray());
+                        p.RecentRepairs.Where(x => x.Key > t - 30).ToDictionary(), p.OfflineAt)).ToArray(),
+                    retiredDamage, retiredRepairs, blocked.ToArray());
                 frames = 0;
             }
             var frame = new Frame(members.Any(x => x.Online) ? null : emptySince, version,
@@ -55,6 +56,14 @@ public sealed partial class Room
         }
     }
 
+    public void FinishRestore()
+    {
+        // Call once after the final journal frame. A previously connected seat was
+        // last known alive at this checkpoint. Never restart a known offline timer.
+        foreach (var p in members) p.OfflineAt ??= emptySince;
+        Changed(true);
+    }
+
     public void Replay(Frame frame, long saved)
     {
         if (frame.Base is { } state)
@@ -67,10 +76,12 @@ public sealed partial class Room
             spans.Clear();
             spans.AddRange(state.Spans.Select(x => (x.Start, x.Stop)));
             members.Clear();
+            retiredDamage = state.RetiredDamage; retiredRepairs = state.RetiredRepairs;
+            blocked.Clear(); blocked.UnionWith(state.Blocked ?? []);
             foreach (var s in state.Seats)
             {
                 var p = new Member(s.Name, s.Id) { Agent = s.Agent, Kicked = s.Kicked,
-                    Total = s.Total, Repairs = s.Repairs, Ack = s.Ack, Generation = 1 };
+                    Total = s.Total, Repairs = s.Repairs, Ack = s.Ack, OfflineAt = s.OfflineAt, Generation = 1 };
                 foreach (var x in s.Received) p.Received.Add(x.Key, x.Value);
                 foreach (var x in s.Recent) p.Recent.Add(x.Key, x.Value);
                 if (s.RecentRepairs != null) foreach (var x in s.RecentRepairs) p.RecentRepairs.Add(x.Key, x.Value);

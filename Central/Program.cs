@@ -18,7 +18,7 @@ var access = AdminAccess.Configure(publicHost);
 var sources = new RemoteLimits();
 int capacity = Option("--rooms", 8, 1, 64);
 int connections = Option("--connections", 640, 1, 16384);
-int idle = Option("--idle-seconds", 900, 1, 86400);
+int idle = Option("--idle-seconds", 300, 1, 86400);
 int timeout = Option("--owner-timeout", 600, 2, 86400);
 int dataArg = Array.IndexOf(args, "--data");
 if (dataArg >= 0 && (dataArg + 1 == args.Length || args[dataArg + 1].StartsWith("--")))
@@ -33,7 +33,7 @@ RoomRegistry registry;
 try
 {
     database = path == null ? null : new RoomStore(path);
-    registry = new RoomRegistry(capacity, timeout, database);
+    registry = new RoomRegistry(capacity, timeout, database, idle);
     recovered = registry.Restore(Room.Utc() - idle);
 }
 catch (Exception ex)
@@ -212,7 +212,7 @@ try
         Sample();
         if (Room.Utc() < nextExpiry) continue;
         registry.Expire(Room.Utc() - idle);
-        nextExpiry = Room.Utc() + Math.Min(idle, Math.Min(timeout, 15));
+        nextExpiry = Room.Utc() + 1;
     }
 }
 catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }

@@ -1,11 +1,11 @@
 using Fleet;
 
 // Only routing and control take the directory lock. Score traffic locks a single room.
-sealed class RoomRegistry(int capacity, int timeout, RoomStore? store)
+sealed class RoomRegistry(int capacity, int timeout, RoomStore? store, int idle = 300)
 {
-    sealed class Entry(string? agent, int timeout, bool durable)
+    sealed class Entry(string? agent, int timeout, bool durable, int idleSeconds)
     {
-        public readonly Room Room = new(guarded: true, durable: durable);
+        public readonly Room Room = new(guarded: true, durable: durable, idleSeconds: idleSeconds);
         public long Created = Room.Utc();
         public long Seen = Room.Utc();
         public string Owner = Room.Key();
@@ -52,7 +52,7 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store)
                     id = pair.Key, created = e.Created, round = b.Round, state = b.State.ToString(),
                     seconds = b.Seconds, online = b.Rows.Count(x => x.Online), seats = b.Rows.Length,
                     dps = b.Rows.Sum(x => x.Recent) / 30d, rps = b.Rows.Sum(x => x.RecentRepairs) / 30d,
-                    damage = b.Rows.Sum(x => x.Total), repairs = b.Rows.Sum(x => x.Repairs)
+                    damage = b.RetiredDamage + b.Rows.Sum(x => x.Total), repairs = b.RetiredRepairs + b.Rows.Sum(x => x.Repairs)
                 };
             }).ToArray();
         }
@@ -88,7 +88,7 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store)
                 if (rooms.Values.Any(x => x.Agent == agent)) return Results.Conflict();
             }
             string id = Guid.NewGuid().ToString("N");
-            var e = new Entry(agent, timeout, store != null);
+            var e = new Entry(agent, timeout, store != null, idle);
             rooms.Add(id, e);
             Save(id);
             return Ticket(id, e);
@@ -99,7 +99,7 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store)
     {
         lock (rooms)
         {
-            if (!rooms.TryGetValue(id, out var e) || e.Expired || authorization != "Bearer " + e.Owner)
+            if (!rooms.TryGetValue(id, out var e) || e.Expired || e.Room.EmptyExpired || authorization != "Bearer " + e.Owner)
                 return (sourceFailures ?? failures).Allow() ? Results.Json(new { error = "owner_revoked" }, statusCode: 403) : Limited();
             if (action != "close" && !e.Actions.Allow()) return Limited();
             e.Seen = Room.Utc();
@@ -138,8 +138,8 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store)
             {
                 id, invite = r.Invite, board.Round, state = board.State.ToString(), board.Seconds,
                 online = board.Rows.Count(x => x.Online), seats = board.Rows.Length,
-                repairs = board.Rows.Sum(x => x.Repairs), fleetRps = board.Rows.Sum(x => x.RecentRepairs) / 30d,
-                damage = board.Rows.Sum(x => x.Total), fleetDps = board.Rows.Sum(x => x.Live),
+                repairs = board.RetiredRepairs + board.Rows.Sum(x => x.Repairs), fleetRps = board.Rows.Sum(x => x.RecentRepairs) / 30d,
+                damage = board.RetiredDamage + board.Rows.Sum(x => x.Total), fleetDps = board.Rows.Sum(x => x.Live),
                 serverBytes = Interlocked.Read(ref bytes)
             });
         }
@@ -149,7 +149,10 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store)
     {
         lock (rooms)
             foreach (var (id, e) in rooms.ToArray())
+            {
                 if (e.Room.Close(e.Expired ? null : cutoff)) Remove(id);
+                else e.Room.ReleaseOffline();
+            }
     }
 
     public int Restore(long cutoff)
@@ -159,7 +162,7 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store)
         {
             if (!rooms.TryGetValue(item.Id, out var e))
             {
-                e = new Entry(item.Agent, timeout, true) { Created = item.Created };
+                e = new Entry(item.Agent, timeout, true, idle) { Created = item.Created };
                 rooms.Add(item.Id, e);
             }
             e.Seen = item.Seen;
@@ -168,6 +171,7 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store)
             e.PendingTransfer = item.PendingTransfer;
             e.Room.Replay(item.Data, item.Saved);
         }
+        foreach (var e in rooms.Values) e.Room.FinishRestore();
         Expire(cutoff);
         return rooms.Count;
     }

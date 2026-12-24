@@ -105,7 +105,7 @@ static class MultiRoom
                 runs.Add(c.Run(Client.Address($"ws://127.0.0.1:{endpoint.Port}/fleet#{t.Invite}"), token ?? stop.Token));
                 return c;
             }
-            Assert((await api.GetStringAsync("/healthz")).Contains("0.9.7"), "standalone server health");
+            Assert((await api.GetStringAsync("/healthz")).Contains("1.0.0"), "standalone server health");
             Assert((await api.GetStringAsync("/")).Contains("创建房间"), "local control panel");
             Assert((await api.GetStringAsync("/monitor")).Contains("实时监控"), "local monitor");
             if (memberPath != null)
