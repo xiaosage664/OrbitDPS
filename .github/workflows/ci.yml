@@ -1,0 +1,42 @@
+name: OrbitDPS tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Windows client, administration, recovery and two fleets
+        shell: pwsh
+        run: ./build-unified.ps1 -LoadSeconds 30
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Linux service smoke test
+        run: |
+          set -euo pipefail
+          for f in Deploy/*.sh; do bash -n "$f"; done
+          dotnet publish Central -c Release -r linux-x64 --self-contained -o out/linux
+          out/linux/OrbitServer --port 18769 --data "$RUNNER_TEMP/rooms" --idle-seconds 37 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:18769/healthz |
+            jq -e --arg version "$(cat VERSION)" '.status == "ok" and .persistent and .serverVersion == $version and .wireVersion == 2 and .idleSeconds == 37'
