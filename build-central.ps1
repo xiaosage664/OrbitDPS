@@ -6,7 +6,7 @@ if (Test-Path .sdk/dotnet.exe) {
     $env:DOTNET_ROOT = "$PSScriptRoot\.sdk"
     $env:Path = "$env:DOTNET_ROOT;$env:Path"
 }
-$release = 'out/v0.9.4'
+$release = 'out/v0.9.5'
 foreach ($pair in @(@('Central','Server'),@('Checks','Tools'))) {
     dotnet publish $pair[0] -c Release -r win-x64 --self-contained -o "$release/$($pair[1])" --disable-build-servers -p:UseSharedCompilation=false
     if ($LASTEXITCODE) { throw 'Windows publish failed' }

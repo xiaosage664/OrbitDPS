@@ -55,6 +55,9 @@ public sealed class Client(string name, string id)
             var u = invite();
             using var ws = new ClientWebSocket();
             ws.Options.Proxy = null;
+#if UNIFIED
+            ws.Options.CollectHttpResponseDetails = true;
+#endif
             try
             {
                 using var connect = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -89,7 +92,17 @@ public sealed class Client(string name, string id)
             }
             catch (Exception e) when (e is WebSocketException or IOException or InvalidDataException or OperationCanceledException or HttpRequestException or ArgumentException or IndexOutOfRangeException)
             {
+#if UNIFIED
+                Status = (int)ws.HttpStatusCode switch
+                {
+                    429 => "WSS 429 · 请求频繁，稍后重试",
+                    403 => "WSS 403 · 网关拒绝连接",
+                    >= 300 => $"WSS {(int)ws.HttpStatusCode} · 正在重连",
+                    _ => "连接中断 · 正在重连"
+                };
+#else
                 Status = "连接中断 · 正在重连";
+#endif
             }
             finally { Connected = false; }
             if (!ct.IsCancellationRequested) await Task.Delay(1500, CancellationToken.None);

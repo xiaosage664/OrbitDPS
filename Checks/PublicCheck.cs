@@ -76,7 +76,10 @@ static class PublicCheck
             catch (FormatException) { }
         }
         Verify(true, "reject foreign, malformed and plaintext endpoints");
-        await RoomSession.Check(server);
+        string report = "";
+        bool success = await RoomSession.Diagnose(server, value => report = value);
+        Console.WriteLine(report);
+        Verify(success && report.Contains("WSS"), "full diagnostics including WSS echo");
         using var api = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }) { BaseAddress = server };
         using var root = await api.GetAsync("/");
         Verify(root.StatusCode == System.Net.HttpStatusCode.NotFound, "no public management page");

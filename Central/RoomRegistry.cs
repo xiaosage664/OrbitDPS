@@ -59,12 +59,12 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store)
         }
     }
 
-    public IResult Command(string id, string authorization, string action, string? name)
+    public IResult Command(string id, string authorization, string action, string? name, Budget? sourceFailures)
     {
         lock (rooms)
         {
             if (!rooms.TryGetValue(id, out var e) || e.Expired || authorization != "Bearer " + e.Owner)
-                return failures.Allow() ? Results.Json(new { error = "owner_revoked" }, statusCode: 403) : Limited();
+                return (sourceFailures ?? failures).Allow() ? Results.Json(new { error = "owner_revoked" }, statusCode: 403) : Limited();
             if (action != "close" && !e.Actions.Allow()) return Limited();
             e.Seen = Room.Utc();
             var r = e.Room;

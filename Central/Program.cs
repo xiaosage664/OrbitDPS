@@ -60,13 +60,20 @@ app.Use(async (ctx, next) =>
     {
         // Only a dedicated local proxy sets these headers. Never trust arbitrary forwarding chains.
         if (req.Host.Host != publicHost || req.Headers["X-Forwarded-Proto"] != "https" ||
-            !IPAddress.TryParse(req.Headers["X-Orbit-Source"].ToString(), out var source) ||
+            ctx.Connection.RemoteIpAddress is not { } peer || !IPAddress.IsLoopback(peer) ||
             req.Headers.ContainsKey("Origin") || req.QueryString.HasValue)
         {
             ctx.Response.StatusCode = 403;
             return;
         }
-        if (!sources.Admit(source, req.Path))
+        var source = Visitor.Resolve(req.Headers, out bool cloudflare);
+        if (source == null)
+        {
+            await Results.Json(new { error = "source_invalid" }, statusCode: 403).ExecuteAsync(ctx);
+            return;
+        }
+        ctx.Items["route"] = cloudflare ? "cloudflare" : "direct";
+        if (!sources.Admit(source, ctx))
         {
             ctx.Response.StatusCode = 429;
             return;
@@ -94,7 +101,7 @@ app.Use(async (ctx, next) =>
 });
 app.UseWebSockets();
 if (publicHost == null) app.MapGet("/", () => Results.Content(page, "text/html; charset=utf-8"));
-app.MapGet("/healthz", () => Results.Ok(new { version = Endpoints.Version, publicHost, status = "ok", persistent = store != null, recovered }));
+app.MapGet("/healthz", (HttpContext ctx) => Results.Ok(new { route = ctx.Items["route"] ?? "local", version = Endpoints.Version, publicHost, status = "ok", persistent = store != null, recovered }));
 app.MapPost("/rooms", (HttpContext ctx) => registry.Create(ctx.Request.Headers["X-Orbit-Agent"].FirstOrDefault()));
 app.MapPost("/rooms/claim", (HttpContext ctx) => claims.Allow()
     ? registry.Claim(ctx.Request.Headers.Authorization.ToString()) : Results.StatusCode(429));
@@ -107,9 +114,9 @@ app.MapPost("/rooms/{id}/{action}", async (string id, string action, HttpContext
         try { name = await ctx.Request.ReadFromJsonAsync<string>(); }
         catch (System.Text.Json.JsonException) { return Results.BadRequest(); }
     }
-    return registry.Command(id, ctx.Request.Headers.Authorization.ToString(), action, name);
+    return registry.Command(id, ctx.Request.Headers.Authorization.ToString(), action, name, RemoteLimits.For(ctx)?.InvalidCommands);
 });
-app.MapGet("/fleet", (HttpContext ctx) => !joins.Allow() ? Results.StatusCode(429).ExecuteAsync(ctx) : Server.ServeFleet(ctx, registry.Resolve, registry.CountBytes, admitFailure: invalidJoins.Allow, stopping: app.Lifetime.ApplicationStopping));
+app.MapGet("/fleet", (HttpContext ctx) => !joins.Allow() ? Results.StatusCode(429).ExecuteAsync(ctx) : Server.ServeFleet(ctx, registry.Resolve, registry.CountBytes, probe: id => Guid.TryParseExact(id, "N", out _), admitFailure: (RemoteLimits.For(ctx)?.InvalidJoins ?? invalidJoins).Allow, stopping: app.Lifetime.ApplicationStopping));
 await app.StartAsync();
 Console.WriteLine($"ORBIT_READY {app.Urls.Single()}");
 Console.WriteLine(store == null ? "临时服务，不保存数据" : $"已恢复 {recovered} 个房间 · 数据目录 {path}");

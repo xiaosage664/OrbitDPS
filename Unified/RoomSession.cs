@@ -1,4 +1,10 @@
 using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Net;
+using System.Diagnostics;
+using System.Text.Json;
 
 namespace App;
 
@@ -7,7 +13,7 @@ namespace App;
 sealed class RoomSession
 {
     static readonly HttpClient Api = new(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
-        { Timeout = TimeSpan.FromSeconds(5) };
+        { Timeout = TimeSpan.FromSeconds(10) };
     readonly Uri endpoint;
     public readonly string OwnerKey;
     public string Id { get; }
@@ -38,19 +44,127 @@ sealed class RoomSession
     }
 
     sealed record Denial(string Error);
-    sealed record Health(string Version, string Status, bool Persistent, string? PublicHost);
-    public static async Task Check(Uri endpoint)
+    sealed record Health(string Version, string Status, bool Persistent, string? PublicHost, string? Route);
+
+    static string NetworkError(Exception ex) => ex switch
+    {
+        TaskCanceledException => "请求超时，请检查线路或代理。",
+        JsonException => "响应格式异常，请检查网关和网页验证。",
+        HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } => "DNS 解析失败，请检查域名。",
+        HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } => "TLS 握手失败，请检查证书、系统时间或线路。",
+        _ => "连接中断，请检查网络或服务器。"
+    };
+    static string HttpError(int code) => code switch
+    {
+        403 => "HTTP 403 · 访问被拒，请检查网关或代理设置。",
+        404 => "HTTP 404 · 未找到接口，请核对域名。",
+        429 => "HTTP 429 · 触发限流，请稍后重试。",
+        525 or 526 => $"HTTP {code} · Cloudflare 回源 TLS 或证书异常。",
+        >= 500 => $"HTTP {code} · 网关或源站异常，请联系管理员。",
+        _ => $"HTTP {code} · 服务响应异常。"
+    };
+    public static async Task<string> Check(Uri endpoint)
     {
         try
         {
-            var h = await Api.GetFromJsonAsync<Health>(new Uri(endpoint, "healthz"));
-            if (h?.Status != "ok" || h.Version != Fleet.Endpoints.Version ||
-                (endpoint.Scheme == "https" && (h.PublicHost != endpoint.Host || !h.Persistent)))
-                throw new InvalidOperationException("服务版本、域名或持久化设置不匹配。");
+            using var response = await Api.GetAsync(new Uri(endpoint, "healthz"));
+            if (!response.IsSuccessStatusCode)
+            {
+                if ((int)response.StatusCode == 403 && response.Content.Headers.ContentType?.MediaType == "application/json"
+                    && (await response.Content.ReadFromJsonAsync<Denial>())?.Error == "source_invalid")
+                    throw new InvalidOperationException("HTTP 403 · 来源地址无效，请检查代理转发头。");
+                throw new InvalidOperationException(HttpError((int)response.StatusCode));
+            }
+            var h = await response.Content.ReadFromJsonAsync<Health>();
+            if (h?.Status != "ok") throw new InvalidOperationException("健康检查未通过。");
+            if (h.Version != Fleet.Endpoints.Version)
+            {
+                string actual = Version.TryParse(h.Version, out var version) ? "v" + version : "未知";
+                throw new InvalidOperationException($"版本不匹配 · 服务端 {actual}，客户端 v{Fleet.Endpoints.Version}");
+            }
+            if (endpoint.Scheme == "https" && (h.PublicHost != endpoint.Host || !h.Persistent))
+                throw new InvalidOperationException("服务端域名或持久化设置不匹配。");
+            return h.Route switch { "cloudflare" => "Cloudflare", "direct" => "直连", "local" => "本机", _ => "未知" };
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            throw new InvalidOperationException("连接失败，请检查服务器地址、网络和 HTTPS 证书。");
+            throw new InvalidOperationException(NetworkError(ex));
+        }
+    }
+
+    public static async Task<bool> Diagnose(Uri endpoint, Action<string> report)
+    {
+        var lines = new List<string>();
+        string stage = "";
+        var clock = new Stopwatch();
+        CancellationTokenSource Begin(string name)
+        {
+            stage = name;
+            report(string.Join("\n", lines.Append("…  " + name + " 检查中")));
+            clock.Restart();
+            return new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        }
+        void Pass(string note = "") => lines.Add($"✓  {stage}   {clock.ElapsedMilliseconds} ms   {note}");
+        try
+        {
+            IPAddress[] addresses;
+            using (var timeout = Begin("DNS"))
+            {
+                addresses = await Dns.GetHostAddressesAsync(endpoint.Host, timeout.Token);
+                if (addresses.Length == 0) throw new InvalidOperationException("未找到服务器地址。");
+                Pass(addresses.Any(ip => ip.AddressFamily == AddressFamily.InterNetwork &&
+                    ip.GetAddressBytes() is [198, 18 or 19, _, _]) ? "检测到代理虚拟地址段" : $"{addresses.Length} 个地址");
+            }
+            using (var tcp = new TcpClient())
+            {
+                using (var timeout = Begin("TCP"))
+                    await tcp.ConnectAsync(addresses, endpoint.Port, timeout.Token);
+                Pass();
+                using var tls = new SslStream(tcp.GetStream());
+                using (var timeout = Begin("TLS"))
+                    await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = endpoint.Host }, timeout.Token);
+                Pass("证书验证通过");
+            }
+            string route;
+            using (var timeout = Begin("HTTPS")) route = await Check(endpoint).WaitAsync(timeout.Token);
+            Pass(route + " · v" + Fleet.Endpoints.Version);
+            using (var timeout = Begin("WSS"))
+            using (var ws = new ClientWebSocket())
+            {
+                ws.Options.Proxy = null;
+                ws.Options.CollectHttpResponseDetails = true;
+                try
+                {
+                    await ws.ConnectAsync(new Uri(Fleet.Endpoints.FleetUrl(endpoint).TrimEnd('#')), timeout.Token);
+                }
+                catch (WebSocketException) when ((int)ws.HttpStatusCode >= 300)
+                {
+                    throw new InvalidOperationException(HttpError((int)ws.HttpStatusCode));
+                }
+                var hello = JsonSerializer.SerializeToUtf8Bytes(new { Key = "", Name = "", Id = Guid.NewGuid().ToString("N") });
+                await ws.SendAsync(hello.AsMemory(), WebSocketMessageType.Binary, true, timeout.Token);
+                var bytes = new byte[2];
+                var reply = await ws.ReceiveAsync(bytes.AsMemory(), timeout.Token);
+                if (reply.MessageType != WebSocketMessageType.Binary || !reply.EndOfMessage || reply.Count != 1 || bytes[0] != 1)
+                    throw new InvalidOperationException("探测响应异常，请核对服务版本。");
+                Pass("双向收发正常");
+            }
+            report(string.Join("\n", lines));
+            return true;
+        }
+        catch (Exception ex) when (ex is SocketException or IOException or WebSocketException or OperationCanceledException
+            or System.Security.Authentication.AuthenticationException or InvalidOperationException)
+        {
+            string reason = ex switch
+            {
+                OperationCanceledException => "连接超时，请检查线路或代理。",
+                InvalidOperationException => ex.Message,
+                SocketException se => "网络错误 · " + se.SocketErrorCode,
+                _ when stage == "TLS" => "握手失败，请检查证书、时间和线路。",
+                _ => "连接中断，请检查代理和服务状态。"
+            };
+            report(string.Join("\n", lines.Append($"×  {stage}   {reason}")));
+            return false;
         }
     }
 
@@ -73,12 +187,12 @@ sealed class RoomSession
                 403 => throw new InvalidOperationException("服务拒绝访问，请检查网关设置。"),
                 409 => throw new InvalidOperationException("操作未生效，请检查在线状态、房主身份及房间状态。"),
                 429 => throw new InvalidOperationException("操作太频繁或房间已满，请稍后再试。"),
-                _ => throw new InvalidOperationException("房间服务响应异常，请检查服务版本。")
+                _ => throw new InvalidOperationException(HttpError((int)response.StatusCode))
             };
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
-            throw new InvalidOperationException("无法连接房间服务，请检查网络、证书或服务是否启动。");
+            throw new InvalidOperationException(NetworkError(ex));
         }
     }
     public static async Task<RoomSession> Create(Uri endpoint, string agent)

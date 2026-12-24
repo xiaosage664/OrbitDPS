@@ -2,13 +2,17 @@
 
 EVE Online 国际服舰队的实时伤害排行榜。Windows 客户端读取本机中英文战斗日志，支持多角色、悬浮窗、个人高亮和精简榜单。Linux 服务端维护多个独立房间，支持房主转让、移除、恢复及邀请轮换。
 
+## v0.9.5 更新
+
+新增 Cloudflare 访客地址识别、按访客来源限流和 DNS、TCP、TLS、HTTPS、WSS 分步诊断。升级前请结束战斗，使用新版服务包中的 update.sh，再同步更新客户端。详见 [升级说明](Deploy/README.md)。
+
 ## 快速开始
 
 | 用途 | 文件 | 如何启动 |
 | --- | --- | --- |
-| 管理员部署 | Orbit-Server-v0.9.4-linux-x64.tar.gz | 按 [Ubuntu 部署指南](Deploy/README.md) 配置独立服务器 |
-| 舰队成员 | Orbit-Client-v0.9.4-win-x64.zip | 完整解压，编辑 Client/server.txt 后双击 Public.cmd |
-| 单机模拟 | Orbit-Local-v0.9.4-win-x64.zip | 完整解压，双击 Demo.cmd 打开两个模拟窗口 |
+| 管理员部署 | Orbit-Server-v0.9.5-linux-x64.tar.gz | 按 [Ubuntu 部署指南](Deploy/README.md) 配置独立服务器 |
+| 舰队成员 | Orbit-Client-v0.9.5-win-x64.zip | 完整解压，编辑 Client/server.txt 后双击 Public.cmd |
+| 单机模拟 | Orbit-Local-v0.9.5-win-x64.zip | 完整解压，双击 Demo.cmd 打开两个模拟窗口 |
 
 从 [Releases](../../releases) 下载程序和 SHA256.txt。所有示例域名都是占位符，项目不提供公共服务器。每个用户均可开房，参与者需使用同一服务端。请从可信来源获取配置，只填域名，不加协议、端口或路径。
 
@@ -32,7 +36,7 @@ EVE Online 国际服舰队的实时伤害排行榜。Windows 客户端读取本�
 ./build-linux.ps1
 ~~~
 
-第一个脚本生成 Windows 统一客户端、联测服务和测试程序，包含两房间负载测试。第二个脚本交叉构建 Linux x64 独立服务并下载校验 Caddy。产物位于 out/v0.9.4。源码中的 Unified/server.txt 为示例配置。旧版单房间工具保留作兼容用途，新版独立服务器无需 Cloudflare Tunnel。
+第一个脚本生成 Windows 统一客户端、联测服务和测试程序，包含两房间负载测试。第二个脚本交叉构建 Linux x64 独立服务并下载校验 Caddy。产物位于 out/v0.9.5。源码中的 Unified/server.txt 为示例配置。
 
 ## 许可证
 

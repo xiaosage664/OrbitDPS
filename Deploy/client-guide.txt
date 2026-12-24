@@ -1,4 +1,4 @@
-﻿Orbit DPS v0.9.4 Windows 公网客户端
+﻿Orbit DPS v0.9.5 Windows 公网客户端
 
 完整解压，确认 Client/server.txt 中是管理员提供的可信域名，双击 Public.cmd。
 点击「检查连接」，确认 HTTPS 正常后，选择角色并创建房间或粘贴同一服务器的邀请。

@@ -1,12 +1,20 @@
-# Orbit DPS v0.9.4 · Linux x64 部署指南
+# Orbit DPS v0.9.5 · Linux x64 部署指南
 
 本包供小范围联测，包含 .NET 10 独立运行包、SQLite 和 Caddy 2.11.9。无需 Windows 房主开服。服务器自行维护多个房间，任何连接者均能申请开房。尚无账号认证，凭证与限流无法防止伪造伤害或分布式滥用。先邀请可信队员，观察资源与流量再扩大范围。
+
+## 从 v0.9.4 升级
+
+在空目录解压新版并执行 sudo bash update.sh，保留原有 18769 端口、Caddyfile、域名和数据库。不要重复运行 install.sh。原版 Caddyfile 已覆盖 X-Orbit-Source 为 {remote_host}，升级时不要把它换成用户提交的头。若网关曾自行修改，先确认保留此设置，并允许 CF-Connecting-IP、CF-Connecting-IPv6 透传。只允许本机可信服务访问后端。客户端和服务端都需要更新到 v0.9.5。不要在战斗期间升级。
+
+检查 /healthz 中 version 和 route。橙云正常回源显示 cloudflare，直连显示 direct。此接口不返回玩家 IP。若启用了缓存规则，应排除 /healthz、/rooms、/rooms/* 和 /fleet，允许 WebSocket，避免对客户端接口使用浏览器交互式验证。
+
+仅当 Caddy 对端属于内置 [Cloudflare IPv4](https://www.cloudflare.com/ips-v4) 或 [IPv6](https://www.cloudflare.com/ips-v6) 范围时，才采信单个 CF-Connecting-IP。Pseudo IPv4 覆盖模式优先还原原始 IPv6。缺失或格式异常返回 403，直连则忽略自带地址头。发布前核对 Central/Visitor.cs 中的网段。该识别仅用于限流，不能证明账号身份。与其他玩家共用 NAT、代理或 VPN 出口仍可能共用配额。Cloudflare Workers 和额外代理会影响结果，详见 [官方请求头说明](https://developers.cloudflare.com/fundamentals/reference/http-headers/)。需要限制绕过 CDN 的直连时，另行配置经过验证的回源访问控制。
 
 ## 1. 准备
 
 - 使用独立的 Ubuntu Server 24.04 x86_64 主机，启用 systemd，预留公网 IPv4。安装包不适用于 ARM、Alpine 或已用其他反向代理占用 80/443 的机器。
-- 在 DNS 控制台新建 rooms 的 A 记录，指向新服务器公网 IP，初次测试选仅 DNS。示例完整域名为 rooms.example.com。若有 AAAA 记录，必须能通过对应 IPv6 到达此服务器。保留原 dps 子域名及旧隧道设置。
-- 在云防火墙和主机防火墙放行 TCP 80、443。SSH 仅向自己的管理地址开放，保留当前连接直到验证新连接。不要开放 18769。应用在 127.0.0.1:18769 接收本机 Caddy 请求。不要在 Caddy 前叠加其他代理，以免按来源限流误判。
+- 在 DNS 控制台新建 rooms 的 A 记录，指向新服务器公网 IP，可使用 Cloudflare 橙云。已经启用橙云和“完全（严格）”的现有站点可保持设置。首次部署先确认证书可用。示例完整域名为 rooms.example.com。若有 AAAA 记录，必须能通过对应 IPv6 到达此服务器。
+- 在云防火墙和主机防火墙放行 TCP 80、443。SSH 仅向自己的管理地址开放，保留当前连接直到验证新连接。不要开放 18769。应用在 127.0.0.1:18769 接收本机 Caddy 请求。支持 Cloudflare 直接回源到本机 Caddy，勿再叠加其他转发层。
 - 以下命令假定使用示例域名，实际部署请替换。上传前可对照发布包的 SHA256.txt。压缩包和完整解压目录仅交给服务器管理员。
 
 ## 2. 安装
@@ -14,29 +22,29 @@
 在 Windows PowerShell 切换到压缩包所在目录，把用户名和服务器地址换成实际值。
 
 ~~~powershell
-scp .\Orbit-Server-v0.9.4-linux-x64.tar.gz user@SERVER_IP:~/
+scp .\Orbit-Server-v0.9.5-linux-x64.tar.gz user@SERVER_IP:~/
 ssh user@SERVER_IP
 ~~~
 
-在 Linux 终端执行以下命令。先核对域名解析与 IP。安装脚本创建 orbitdps 和 orbitproxy 两个无登录权限的系统用户，启用两个同名 systemd 服务。已安装过请使用更新流程。
+在 Linux 终端执行以下命令。仅 DNS 模式核对源站 IP，橙云模式会解析到 Cloudflare 边缘地址。安装脚本创建 orbitdps 和 orbitproxy 两个无登录权限的系统用户，启用两个同名 systemd 服务。已安装过请使用更新流程。
 
 ~~~bash
 sudo apt-get update
 sudo apt-get install -y curl ca-certificates iproute2 libicu74 libssl3t64 libsqlite3-0 libstdc++6 zlib1g
 getent ahostsv4 rooms.example.com
-mkdir -p ~/orbit-v094
-tar -xzf ~/Orbit-Server-v0.9.4-linux-x64.tar.gz -C ~/orbit-v094
-cd ~/orbit-v094
+mkdir -p ~/orbit-v095
+tar -xzf ~/Orbit-Server-v0.9.5-linux-x64.tar.gz -C ~/orbit-v095
+cd ~/orbit-v095
 sudo bash install.sh rooms.example.com
 sudo systemctl status orbitdps orbitproxy --no-pager
 curl -fsS https://rooms.example.com/healthz
 ~~~
 
-两项服务都应为 active。Caddy 首次申请证书可能需要等待。健康检查应返回 version 为 0.9.4、status 为 ok、persistent 为 true 且 publicHost 对应部署域名。根目录返回 404 属正常现象。切勿忽略证书错误。详见 [Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https) 和 [反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)。
+两项服务都应为 active。Caddy 首次申请证书可能需要等待。健康检查应返回 version 为 0.9.5、status 为 ok、persistent 为 true 且 publicHost 对应部署域名。根目录返回 404 属正常现象。切勿忽略证书错误。详见 [Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https) 和 [反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)。
 
 ## 3. 两台电脑实测
 
-把 Windows 公网包解压到独立目录。Client/server.txt 仅填上面的域名，所有队员相同。运行 Public.cmd，点「检查连接」。房主选择 EVE 角色，创建房间、复制邀请。第二台电脑选择不同角色并加入，确认双方看见彼此，开始后再核对实际伤害。HTTPS 检查通过只能确认控制接口，入房才会验证 WSS。
+把 Windows 公网包解压到独立目录。Client/server.txt 仅填上面的域名，所有队员相同。运行 Public.cmd，点「检查连接」。房主选择 EVE 角色，创建房间、复制邀请。第二台电脑选择不同角色并加入，确认双方看见彼此，开始后再核对实际伤害。「检查连接」会探测 DNS、TCP、TLS、HTTPS 和 WSS，不会开房或占用席位。
 
 ## 4. 运维及故障排查
 
@@ -47,7 +55,7 @@ sudo ss -lntp
 ~~~
 
 - HTTPS 失败时核对 DNS、主机时钟、防火墙、域名和证书日志。WSS 失败时核对邀请、客户端版本及代理设置。HTTP 429 表示触发频率限制或房间已满。
-- 默认最多 8 个房间、每房 256 席、全局 640 个连接。每来源每分钟 5 次开房尝试，每 10 秒 640 次连接尝试及 3000 次其余请求，另有全局限制。512 连接同机测试不保证实际公网带宽或延迟。
+- 默认最多 8 个房间、每房 256 席、全局 640 个连接。每来源每分钟 5 次开房尝试，每 10 秒 640 次连接尝试及 2048 次接管查询、3000 次其余请求，另有全局限制。512 连接同机测试不保证实际公网带宽或延迟。
 - 重启不延长 10 分钟房主恢复期限、15 分钟空房期限或 24 小时房间寿命。交战房间继续计时，暂停保持不变。客户端仍在运行且邀请有效时会尝试重连。换过邀请的队员可能须使用新邀请。
 - 配置目录为 /etc/orbitdps。服务端数据和 Data Protection 密钥位于 /var/lib/orbitdps。Linux 上通过专用账户、0700 目录和 0077 权限掩码保护密钥，未使用 Windows DPAPI。反向代理证书目录为 /var/lib/orbitproxy。勿分享这些目录或备份。
 - 更新前在独立目录解压新版，执行 sudo bash update.sh。脚本会短暂停服，备份数据库、密钥、服务配置到 /var/backups/orbitdps 下，保留旧程序并替换二进制和服务单元。现有域名、证书与 Caddyfile 保留。更新后重新执行健康检查并实际入房。旧备份包含密钥，请妥善保管。

@@ -6,6 +6,11 @@ using System.Net.WebSockets;
 using System.Text.Json;
 
 Console.OutputEncoding = Encoding.UTF8;
+if (args is ["proxy", var proxyServer])
+{
+    await ProxyChecks.Run(proxyServer);
+    return;
+}
 if (args is ["local-tls-load"])
 {
     await PublicCheck.LoadLocal();
@@ -29,24 +34,6 @@ if (args is ["guards", var guardsPath])
 if (args is ["multi", var serverPath, var loadDuration, ..])
 {
     await MultiRoom.Run(serverPath, int.Parse(loadDuration), args.ElementAtOrDefault(3));
-    return;
-}
-if (args.FirstOrDefault() is "probe" or "tunnel-check")
-{
-    try
-    {
-        var address = HostCheck.Endpoint(args.Length > 1 ? args[1] : HostCheck.Preset);
-        await using var diagnostic = args[0] == "tunnel-check" ? new Server(new Room(), probeOnly: true) : null;
-        if (diagnostic != null) await diagnostic.Start();
-        var result = await HostCheck.Probe(address, diagnostic, CancellationToken.None);
-        Console.WriteLine($"{address.Host} · {result.Message}");
-        Environment.ExitCode = result.Success ? 0 : 1;
-    }
-    catch (Exception ex) when (ex is IOException or FormatException)
-    {
-        Console.WriteLine(ex is IOException ? "18765 已占用，请在运行中的房主窗口重新自检。" : ex.Message);
-        Environment.ExitCode = 2;
-    }
     return;
 }
 if (args is ["member-check", var memberPath])

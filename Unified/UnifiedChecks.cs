@@ -77,6 +77,13 @@ public partial class MainWindow
                 {
                     remoteWindow.ConfigurePublic("orbit.internal");
                     remoteWindow.Save(output + "-public.png");
+                    remoteWindow.remote = new Uri($"https://127.0.0.1:{port}/");
+                    remoteWindow.actions.Service.Text = "本机故障模拟 · TLS";
+                    Click(remoteWindow.actions.Check);
+                    await Until(() => remoteWindow.actions.Check.IsEnabled && remoteWindow.actions.Details.Text.Contains("×  TLS"),
+                        "diagnostics button displays TLS failure on a plaintext loopback service");
+                    remoteWindow.Save(output + "-diagnostic.png");
+                    remoteWindow.remote = Endpoints.Public("orbit.internal");
                     Check(remoteWindow.Edition.Text == "公网版" && remoteWindow.Endpoint.AbsoluteUri == "https://orbit.internal/"
                         && remoteWindow.actions.Check.Visibility == Visibility.Visible, "dedicated public lobby and pinned HTTPS endpoint");
                 }

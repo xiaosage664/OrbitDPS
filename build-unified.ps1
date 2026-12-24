@@ -6,7 +6,7 @@ if (Test-Path .sdk/dotnet.exe) {
     $env:DOTNET_ROOT = "$PSScriptRoot\.sdk"
     $env:Path = "$env:DOTNET_ROOT;$env:Path"
 }
-$release = 'out/v0.9.4'
+$release = 'out/v0.9.5'
 foreach ($entry in @(@('Unified','Client'),@('Central','Server'),@('Checks','Tools'))) {
     dotnet publish $entry[0] -c Release -r win-x64 --self-contained -o "$release/$($entry[1])" --disable-build-servers -p:UseSharedCompilation=false
     if ($LASTEXITCODE) { throw 'Publish failed' }
@@ -20,6 +20,8 @@ foreach ($case in @(@('--preview',"$release/Orbit"),@('--unified-check',"$releas
     $test = Start-Process -FilePath "$release/Client/Orbit.exe" -ArgumentList $case -WindowStyle Hidden -Wait -PassThru
     if ($test.ExitCode) { throw 'See Orbit-*-check.txt and Orbit-unified.txt for client test results.' }
 }
+& "$release/Tools/Checks.exe" proxy "$release/Server/OrbitServer.exe"
+if ($LASTEXITCODE) { throw 'Cloudflare tests failed' }
 & "$release/Tools/Checks.exe" restart "$release/Server/OrbitServer.exe"
 if ($LASTEXITCODE) { throw 'Restart tests failed' }
 & "$release/Tools/Checks.exe" guards "$release/Server/OrbitServer.exe"

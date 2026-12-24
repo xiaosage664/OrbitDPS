@@ -1,4 +1,4 @@
-# Orbit Server v0.9.4 · 本机多房间验证版
+# Orbit Server v0.9.5 · 本机多房间验证版
 
 本页介绍默认本机模式。Linux 公网模式请参阅 [部署说明](../Deploy/README.md)，需配置 --public-host 和本机反向代理。
 
@@ -25,18 +25,20 @@
 从源码构建使用 PowerShell 7 运行 ./build-central.ps1。需要 .NET 10 SDK 与 Windows x64 运行包。旧版客户端用原 build.ps1 单独构建。测试命令也可以单独执行，最后一个参数可选。
 
 ```powershell
-out/v0.9.4/Tools/Checks.exe multi out/v0.9.4/Server/OrbitServer.exe 120 out/v0.8.0/Member/OrbitMember.dll
+out/v0.9.5/Tools/Checks.exe multi out/v0.9.5/Server/OrbitServer.exe 120 out/v0.8.0/Member/OrbitMember.dll
 ```
 
-另可执行 out/v0.9.4/Tools/Checks.exe restart out/v0.9.4/Server/OrbitServer.exe，在临时目录验证正常停服、重复上报、重启过期、重复启动和损坏拒绝。--stop-on-stdin 仅供重定向标准输入的本地测试进程使用。
+另可执行 out/v0.9.5/Tools/Checks.exe restart out/v0.9.5/Server/OrbitServer.exe，在临时目录验证正常停服、重复上报、重启过期、重复启动和损坏拒绝。--stop-on-stdin 仅供重定向标准输入的本地测试进程使用。
+
+运行 out/v0.9.5/Tools/Checks.exe proxy out/v0.9.5/Server/OrbitServer.exe 可使用临时回环服务验证 Cloudflare 来源、配额隔离和 TCP/TLS 诊断。公网无效邀请与管理凭证失败的限额按还原后的来源计算，本机模式保持原行为。
 
 ## 范围与配置
 
-本机模式只监听 IPv4 回环地址，使用 127.0.0.1 而非 localhost，拒绝其他 Host。没有连接公网或改动 dps.example.com。所有本机程序都能发起开房请求。不要通过隧道、端口转发或代理公开此测试版。上线前仍需账号认证与分来源限流。
+本机模式只监听 IPv4 回环地址，使用 127.0.0.1 而非 localhost，拒绝其他 Host。所有本机程序都能发起开房请求。不要通过端口转发或代理公开此测试版。公网模式支持按来源限流，尚未实现账号认证。
 
 - 房主超时参数 --owner-timeout 默认 600 秒，管理页或桌面端的授权请求续期。最长 24 小时，空房和房主失联以先到者为准。停机时间计入超时。
 - 统一客户端每个 Agent 同时只能持有一个房间。浏览器兼容模式可开多房。全服务每分钟最多 12 次创建尝试，每 10 秒最多 1280 次连接尝试、3000 次接管查询。无效邀请或席位被拒超过 24 次 / 10 秒后，失败响应延迟 1.5 秒。无效管理凭证每 10 秒前 24 次返回 403，随后返回 429。每房每 10 秒最多 30 次授权操作（含心跳，解散除外）。
-- 运行 out/v0.9.4/Tools/Checks.exe guards out/v0.9.4/Server/OrbitServer.exe 可用独立临时端口验证防护和缩短后的超时。
+- 运行 out/v0.9.5/Tools/Checks.exe guards out/v0.9.5/Server/OrbitServer.exe 可用独立临时端口验证防护和缩短后的超时。
 
 - 默认参数为 --port 18769 --rooms 8 --connections 640 --idle-seconds 900。端口 0 会动态分配，--open 在 Windows 上启动默认浏览器。每房 256 席，全局连接上限包含握手，并非支持 8 个同时满编房间的承诺。
 - 管理页通过 POST /rooms 创建房间，通过 POST /rooms/{id}/{action} 发送 status、start、pause、resume、end、reset、rotate、close。POST 要求 X-Orbit 请求头为 1，房间操作额外要求房主 Bearer 凭证。健康检查 GET /healthz。管理凭证与邀请均不要公开。

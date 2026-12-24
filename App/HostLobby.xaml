@@ -2,7 +2,7 @@
  <StackPanel>
   <Border Height="1" Background="#2C394B" Margin="0,18,0,14"/>
   <TextBlock Text="创建房间" FontWeight="SemiBold" FontSize="16"/>
-  <TextBlock Text="填写隧道域名，留空仅限本机测试 · 端口 18765" Foreground="#9DADC0" Margin="0,6"/>
+  <TextBlock Text="填写服务域名，留空仅限本机测试 · 端口 18765" Foreground="#9DADC0" Margin="0,6"/>
   <DockPanel>
    <Button DockPanel.Dock="Right" Content="创建房间" x:Name="Create" Padding="18,9" Background="#274970" Foreground="#CFE6FF" FontWeight="SemiBold"/>
    <TextBox x:Name="Domain" Margin="0,2,6,2"/>

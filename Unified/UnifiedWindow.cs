@@ -27,9 +27,19 @@ public partial class MainWindow
         actions.Check.Visibility = Visibility.Visible;
         actions.Check.Click += async (_, _) =>
         {
+            if (busy) return;
             actions.Check.IsEnabled = false;
-            try { await RoomSession.Check(Endpoint); Status.Text = "HTTPS 正常 · 服务版本与域名匹配"; }
-            catch (InvalidOperationException e) { Status.Text = e.Message; }
+            actions.Report.Visibility = Visibility.Visible;
+            Height = Math.Max(Height, Math.Min(718, SystemParameters.WorkArea.Height));
+            try
+            {
+                bool ok = await RoomSession.Diagnose(Endpoint, text =>
+                {
+                    actions.Details.Text = text;
+                    if (!busy && clients.Count == 0) Lobby.ScrollToEnd();
+                });
+                if (!busy && clients.Count == 0) Status.Text = ok ? "连接正常 · 可创建或加入房间" : "检查未通过 · 详见上方结果";
+            }
             finally { actions.Check.IsEnabled = true; }
         };
     }
@@ -123,7 +133,10 @@ public partial class MainWindow
             if (clients.Values.Any(c => c.Rejected))
                 throw new InvalidOperationException("加入失败，请检查邀请是否已失效、角色重名或房间已满。");
             if (Environment.TickCount64 >= deadline)
-                throw new InvalidOperationException("入房超时，请检查网络和房间服务。");
+            {
+                var issue = clients.Values.Select(c => c.Status).FirstOrDefault(s => s.StartsWith("WSS "));
+                throw new InvalidOperationException(issue?.Replace("正在重连", "请检查网关") ?? "入房超时，请返回大厅检查连接。");
+            }
             await Task.Delay(50);
         }
     }

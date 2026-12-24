@@ -1,8 +1,8 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Orbit - Local server v0.9.4
-curl.exe --noproxy "*" -fsS --max-time 2 http://127.0.0.1:18769/healthz 2>nul | findstr /C:"0.9.4" >nul
+title Orbit - Local server v0.9.5
+curl.exe --noproxy "*" -fsS --max-time 2 http://127.0.0.1:18769/healthz 2>nul | findstr /C:"0.9.5" >nul
 if not errorlevel 1 (
  echo Orbit Server is already running.
  timeout /t 3 >nul

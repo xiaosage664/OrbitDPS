@@ -1,5 +1,11 @@
 # Orbit 版本记录
 
+## v0.9.5 Cloudflare 来源识别与公网连接诊断
+
+- 根据本机 Caddy 的直接对端识别 Cloudflare。支持 IPv4、IPv6、IPv4 映射和 Pseudo IPv4，忽略非可信来源自带的地址头。
+- 按来源隔离建房、连接、接管、无效邀请和权限错误限额，保留房间和全局上限。
+- 新增 DNS、TCP、TLS、HTTPS 和 WSS 分步诊断，显示耗时与失败阶段，健康接口返回路径类型，不输出访客地址。
+
 ## v0.9.4 Linux 服务与公网连接
 
 - 新增 Linux x64 独立服务包、systemd 服务和 Caddy HTTPS/WSS 入口。默认本机端口为 18769。
