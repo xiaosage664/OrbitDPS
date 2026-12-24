@@ -241,6 +241,8 @@ public partial class MainWindow
                 await Until(() => guest.last?.State == Phase.Ended, "guest sees final board");
                 Check(await a.Command("reset"), "new round");
                 await Until(() => guest.last?.Round == 2 && peer.last?.Round == 1, "reset isolated");
+                Check(guest.clients.Values.All(c => c.SupportsHints && !c.PendingOwner), "negotiated transfer notifications");
+                guest.nextSync = Environment.TickCount64 + 60000;
                 Check(await a.Command("transfer", "Orion") && !a.Hosting, "transfer and demote");
                 try { await stale.Control("close"); Check(false, "old key unexpectedly worked"); }
                 catch (RoomSession.Revoked) { Check(true, "old key revoked"); }

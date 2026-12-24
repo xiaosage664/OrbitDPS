@@ -93,7 +93,22 @@ try
     });
     var handler = new MockFeed(Json(), bytes);
     using var http = new HttpClient(handler);
-    var feed = new ReleaseFeed(http);
+    using var testKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    handler.List = System.Text.Encoding.ASCII.GetBytes(asset.Hash.ToLowerInvariant()+"  "+asset.FileName+"\r\n");
+    handler.Signature = testKey.SignData(handler.List,HashAlgorithmName.SHA256);
+    var feed = new ReleaseFeed(http, testKey.ExportSubjectPublicKeyInfo());
+    await Reject(()=>new ReleaseFeed(http).Latest(default),"untrusted signer rejected");
+    handler.Signature[0]^=1;
+    await Reject(()=>feed.Latest(default),"modified signature rejected");
+    handler.Signature[0]^=1;
+    handler.List[0]^=1;
+    await Reject(()=>feed.Latest(default),"tampered manifest rejected");
+    handler.List[0]^=1;
+    var signature=handler.Signature;
+    handler.Signature=[];
+    await Reject(()=>feed.Latest(default),"missing signature rejected");
+    handler.Signature=signature;
+    await Reject(()=>Task.Run(()=>ReleaseFeed.Authenticate(asset with { Version=new Version(9,0,0) },handler.List,signature,testKey.ExportSubjectPublicKeyInfo())),"signed metadata replay rejected");
     Check(await feed.Latest(default) == asset, "stable Windows client asset");
     Check(ReleaseFeed.Parse(Json(),version)==null && ReleaseFeed.Parse(Json("v0.9.5"),version)==null &&
         ReleaseFeed.Parse(Json(preview:true), ReleaseFeed.Current)==null, "same / older / prerelease ignored");
@@ -109,7 +124,10 @@ try
     await Reject(()=>Install(asset with { Hash = new string('0',64) },true),"corrupted asset rejected");
     await Reject(()=>Install(asset with { Size = asset.Size+1 },true),"truncated asset rejected");
     handler.Bytes = Zip(true);
-    await Reject(()=>Install(asset with { Size=handler.Bytes.Length, Hash=Convert.ToHexString(SHA256.HashData(handler.Bytes)) },true),"unsafe ZIP rejected");
+    await Reject(()=>Install(asset,true),"substituted ZIP rejected");
+    var traversal = Path.Combine(dir.FullName,"test.zip");
+    File.WriteAllBytes(traversal, handler.Bytes);
+    await Reject(()=>Task.Run(()=>ReleaseFeed.Extract(traversal,Path.Combine(dir.FullName,"scratch"),version,default)),"unsafe ZIP rejected");
     handler.Bytes = bytes;
     using var cancel = new CancellationTokenSource();
     cancel.Cancel();
@@ -154,7 +172,7 @@ finally { dir.Delete(true); }
 
 sealed class MockFeed(string manifest,byte[] bytes) : HttpMessageHandler
 {
-    public byte[] Bytes=bytes;
+    public byte[] Bytes=bytes, List=[], Signature=[];
     public bool Redirect;
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
     {
@@ -163,7 +181,7 @@ sealed class MockFeed(string manifest,byte[] bytes) : HttpMessageHandler
             { Headers = { Location = new Uri("https://example.org/test") } });
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = request.RequestUri!.Host == "api.github.com" ? new StringContent(manifest) : new ByteArrayContent(Bytes)
+            Content = request.RequestUri!.Host == "api.github.com" ? new StringContent(manifest) : new ByteArrayContent(request.RequestUri.AbsolutePath.EndsWith(".sig") ? Signature : request.RequestUri.AbsolutePath.EndsWith(".txt") ? List : Bytes)
         });
     }
 }

@@ -20,6 +20,8 @@ public sealed class Member(string name, string id)
 }
 public sealed partial class Room(Func<long>? clock = null, bool guarded = false, bool durable = false, int idleSeconds = 0)
 {
+    // Notification only. Ownership is still acquired via an authenticated claim.
+    public volatile string? PendingAgent;
     public static long Utc() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     public static string Key() => Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
     public string Invite { get; private set; } = Key();

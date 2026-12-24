@@ -9,9 +9,27 @@ static class ProxyChecks
         const string host = "orbit.internal";
         const string edge = "104.16.1.1", edge6 = "2606:4700::1234", direct = "192.0.2.10";
         var dir = Directory.CreateTempSubdirectory("OrbitSource-");
+        var ranges = Path.Combine(dir.FullName,"edges.txt");
+        async Task Validate(string text, bool expected)
+        {
+            File.WriteAllText(ranges, text);
+            using var test = Process.Start(new ProcessStartInfo(Path.GetFullPath(path))
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true,
+                ArgumentList = { "--check-ranges", ranges }
+            })!;
+            await test.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8));
+            if (test.ExitCode != (expected ? 0 : 2)) throw new Exception("Invalid edge validation result");
+        }
+        await Validate("0.0.0.0/0\n2606:4700::/32", false);
+        await Validate("104.16.0.0/13", false);
+        await Validate("104.16.0.0/13\ninvalid\n2606:4700::/32", false);
+        await Validate("104.16.0.0/13\n2606:4700::/32\n203.0.113.0/24", true);
+        Console.WriteLine("PASS startup range validation");
         using var server = Process.Start(new ProcessStartInfo(Path.GetFullPath(path))
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = true,
+            Environment = { ["ORBIT_CF_RANGES"] = ranges },
             ArgumentList = { "--port", "0", "--data", dir.FullName, "--public-host", host, "--stop-on-stdin" }
         })!;
         try
@@ -39,7 +57,8 @@ static class ProxyChecks
                 using var doc = JsonDocument.Parse(json);
                 return doc.RootElement.GetProperty("route").GetString()!;
             }
-            if (await Call(edge, "192.0.2.11", 200) != "cloudflare" ||
+            if (await Call("203.0.113.7", "192.0.2.11", 200) != "cloudflare" ||
+                await Call(edge, "192.0.2.11", 200) != "cloudflare" ||
                 await Call(edge6, "2001:db8::1", 200) != "cloudflare" ||
                 await Call("104.32.0.1", "192.0.2.11", 200) != "direct") throw new Exception("Wrong route");
             await Call(edge, "192.0.2.11", 404, "/monitor/data");
@@ -65,7 +84,9 @@ static class ProxyChecks
             Console.WriteLine("PASS shared edge isolates visitors, mapped IPv4 shares quota across edges");
             for (int i = 0; i < 5; i++) await Call(edge, "240.1.2.3", 400, "/rooms", "2001:db8::2");
             await Call(edge6, "2001:db8::2", 429, "/rooms");
-            await Call(edge, "240.1.2.3", 400, "/rooms", "2001:db8::3");
+            await Call(edge, "240.1.2.3", 429, "/rooms", "2001:db8::3");
+            await Call(edge, "2001:db8:0:1::2", 400, "/rooms");
+            Console.WriteLine("PASS IPv6 /64 groups addresses, adjacent prefixes independent");
             Console.WriteLine("PASS Pseudo IPv4 maps to original IPv6");
             for (int i = 0; i < 24; i++) await Call(edge, "192.0.2.45", 403, "/rooms/unknown/status");
             await Call(edge, "192.0.2.45", 429, "/rooms/unknown/status");

@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 
 namespace Fleet;
 
-record Hello(string Key, string Name, string Id, string? Agent = null, int WireVersion = 0, bool RetiredTotals = false);
+record Hello(string Key, string Name, string Id, string? Agent = null, int WireVersion = 0, bool RetiredTotals = false, bool RoleHints = false);
 static class Wire
 {
     public static long Microseconds => System.Diagnostics.Stopwatch.GetElapsedTime(0).Ticks / 10;
@@ -57,6 +57,8 @@ public sealed class Client(string name, string id)
         return u;
     }
     public volatile bool Rejected;
+    public volatile bool SupportsHints, PendingOwner;
+    public static int ClaimDelay(bool supported) => supported ? Random.Shared.Next(25000, 30001) : 3000;
     public Task Run(Uri u, CancellationToken ct) => RunWithInvite(() => u, ct);
 
     public async Task RunWithInvite(Func<Uri> invite, CancellationToken ct)
@@ -74,11 +76,17 @@ public sealed class Client(string name, string id)
                 using var connect = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 connect.CancelAfter(u.IsLoopback ? 2500 : 10000);
                 await ws.ConnectAsync(new Uri(u.GetLeftPart(UriPartial.Path)), connect.Token);
-                await Wire.Send(ws, JsonSerializer.SerializeToUtf8Bytes(new Hello(u.Fragment[1..], name, id, Agent, Endpoints.WireVersion, true)), ct);
+                await Wire.Send(ws, JsonSerializer.SerializeToUtf8Bytes(new Hello(u.Fragment[1..], name, id, Agent, Endpoints.WireVersion, true, true)), ct);
                 Board? prev = null;
                 while (!ct.IsCancellationRequested)
                 {
                     var data = await Wire.Read(ws, ct, 65536);
+                    if (data is [2, 0 or 1])
+                    {
+                        SupportsHints = true;
+                        PendingOwner = data[1] == 1;
+                        data = await Wire.Read(ws, ct, 65536);
+                    }
                     if (data.Length == 1) { Rejected = true; Status = "拒绝加入 · 检查邀请、重名或人数"; return; }
                     if (data.Length < 24) throw new InvalidDataException();
                     long echo = BitConverter.ToInt64(data, 16);
@@ -121,7 +129,7 @@ public sealed class Client(string name, string id)
                     _ => "连接中断 · 正在重连"
                 };
             }
-            finally { Connected = false; LatencyMs = -1; }
+            finally { Connected = false; LatencyMs = -1; SupportsHints = PendingOwner = false; }
             if (!ct.IsCancellationRequested)
             {
                 try { await Task.Delay(1500, ct); } catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }

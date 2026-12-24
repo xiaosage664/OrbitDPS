@@ -191,6 +191,9 @@ static class MultiRoom
             long baseline = (await Do(b, "start")).ServerBytes;
             var cpu = service.TotalProcessorTime;
             var clock = Stopwatch.StartNew();
+            Assert(all.All(c=>c.SupportsHints && !c.PendingOwner), "all 512 clients negotiated role hints");
+            var claimDue = all.Select(c=>(long)Client.ClaimDelay(c.SupportsHints)).ToArray();
+            int requests = 0;
             int offline = 0;
             for (int tick = 1; tick <= seconds; tick++)
             {
@@ -199,10 +202,24 @@ static class MultiRoom
                     foreach (var c in fleets[f]) c.Add(new(now, 100 + f * 100) { Repair = (f + 1) * 30 });
                 await Task.Delay(Math.Max(1, tick * 1000 - (int)clock.ElapsedMilliseconds), stop.Token);
                 offline += all.Count(c => !c.Connected);
+                // One window per guest, two hosts excluded. Steady state after the initial check.
+                var due = new List<Task>();
+                for (int i=0; i<all.Length; i++)
+                    if (i%256 != 0 && claimDue[i] <= tick*1000L)
+                    {
+                        due.Add(Post<Info>("rooms/claim", a with { Owner=Room.Key() }, 204));
+                        requests++;
+                        claimDue[i] += Client.ClaimDelay(all[i].SupportsHints);
+                    }
+                await Task.WhenAll(due);
                 if (tick % 30 == 0 || tick == seconds)
                 {
                     await Do(b, "status");
                     long bytes = (await Do(a, "status")).ServerBytes - baseline;
+                    using var snapshot = System.Text.Json.JsonDocument.Parse(await api.GetStringAsync("/monitor/data"));
+                    var history = snapshot.RootElement.GetProperty("history");
+                    var sample = history[history.GetArrayLength()-1];
+                    Console.WriteLine($"claimsSent={requests} claimsSampled={sample.GetProperty("claimRequests")} writes={sample.GetProperty("writes")}");
                     service.Refresh();
                     double elapsed = clock.Elapsed.TotalSeconds;
                     Console.WriteLine($"t={elapsed:F1}s bytes={bytes} payloadMbps={bytes*8/elapsed/1e6:F2} serverPeakMiB={service.PeakWorkingSet64/1048576} serverCores={(service.TotalProcessorTime-cpu).TotalSeconds/elapsed:F2} offlineSamples={offline}");
@@ -210,6 +227,8 @@ static class MultiRoom
             }
             await Wait(() => fleets[0].All(c => c.View?.Rows.Length == 256 && c.View.Rows.All(r => r.Total == seconds * 100L && r.Repairs == seconds * 30L)) &&
                 fleets[1].All(c => c.View?.Rows.Length == 256 && c.View.Rows.All(r => r.Total == seconds * 200L && r.Repairs == seconds * 60L)), "all 512 clients agree on every row in their own room");
+            int previous = seconds / 3 * 510;
+            Assert(requests > 0 && requests <= previous/7, $"steady state fallback claims {requests}, old 3s schedule {previous}");
             Assert(offline == 0, "no offline samples");
             Console.WriteLine($"PASS A={(await Do(a, "status")).Damage} B={(await Do(b, "status")).Damage}");
             await service.StandardInput.WriteLineAsync("stop");

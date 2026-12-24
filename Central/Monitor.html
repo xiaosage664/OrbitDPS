@@ -9,8 +9,18 @@ article{padding:20px;background:#152132;border:1px solid #263950;border-radius:1
 footer{font-size:12px}#status.bad{color:#ffb38e;background:#482821}@media(max-width:640px){#cards{grid-template-columns:1fr}main{padding:22px 14px}}
 </style><main><header><b>◢◢　OrbitDPS　 /　<span id="version"></span></b><em id="status">正在连接</em></header>
 <h1>服务端实时监控</h1><section><span id="rooms">等待首个样本</span><small id="clock"></small></section>
-<div id="cards"></div><footer><span>最近 60 次采样 · 约每秒刷新 · 图表按各自峰值缩放</span><span>CPU 与内存仅统计 OrbitServer，榜单流量不含 TLS 和网关开销</span></footer></main>
+<div id="cards"></div><div id="perf" style="margin:14px 0;padding:12px 16px;background:#152132;border:1px solid #263950;border-radius:12px;color:#bfd4eb;line-height:1.9;font-size:13px" hidden>
+<b style="color:#86c7ff">最近 60 秒</b>　<span id="writes"></span><br><span id="volumes"></span></div>
+<footer><span>最近 60 次采样 · 约每秒刷新 · 图表按各自峰值缩放</span><span>CPU 与内存仅统计 OrbitServer，榜单流量不含 TLS 和网关开销</span></footer></main>
 <script>
+function writeStats(point){
+ if(!point)return;
+ const w=point.writes, kib=x=>(x/1024).toFixed(1);
+ $('perf').hidden=false;
+ $('writes').textContent=w&&w.count ? '数据库提交 P50 / P95 / 最大　'+[w.p50,w.p95,w.max].join(' / ')+' ms　·　当前 '+w.perSecond+' 次/秒' : w?'暂无提交':'临时存储';
+ $('volumes').textContent=(w?.checkpointCount?'全量检查点 中位 / 最大　'+kib(w.checkpointP50)+' / '+kib(w.checkpointMax)+' KiB　·　':'')+
+ '启动以来　房主查询 '+point.claimRequests+' 次　·　限流表溢出请求 '+point.overflowRequests+' 次';
+}
 const $=id=>document.getElementById(id), fields=[
 ['online','在线角色','人','#8ac5ff'],['mbps','榜单下行','Mbps','#73e0c3'],['cpu','进程 CPU','%','#bbacff'],['rss','常驻内存','MiB','#efbe87']];
 for(const [key,label,unit,color] of fields){
@@ -24,7 +34,7 @@ async function refresh(){
  const {version,capacity,connections,persistent,history:h}=await r.json();
  $('version').textContent='v'+version;
  if(!h.length)return;
- const last=h.at(-1);
+ const last=h.at(-1);;writeStats(last)
  $('status').className='';$('status').textContent='● 服务在线';
  $('rooms').textContent='房间 '+last.rooms+' / '+capacity+'　　连接上限 '+connections+'　　'+(persistent?'持久化已开启':'临时服务');
  $('clock').textContent='上次采样 '+new Date(last.utc*1000).toLocaleTimeString();

@@ -91,7 +91,7 @@ public partial class MainWindow
         UpdateAction.IsEnabled = false;
         UpdateNote.Text = "正在检查 GitHub 正式版…";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(updateLife.Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
             available = await feed.Latest(timeout.Token);
@@ -99,7 +99,7 @@ public partial class MainWindow
             else
             {
                 UpdateAction.Content = "一键更新";
-                UpdateNote.Text = $"发现 v{available.Version}  ·  {available.Size / 1048576d:F1} MB  ·  离房后可安装并重启。";
+                UpdateNote.Text = $"签名已验证 v{available.Version}  ·  {available.Size / 1048576d:F1} MB  ·  离房后可安装并重启。";
                 NewVersion.ToolTip = $"发现 v{available.Version}，点击查看";
                 NewVersion.Visibility = Visibility.Visible;
             }

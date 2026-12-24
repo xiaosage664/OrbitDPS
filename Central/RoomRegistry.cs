@@ -133,6 +133,7 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store, int idle 
                 default: return Results.NotFound();
             }
             Save(id);
+            r.PendingAgent = e.PendingTransfer ? e.Agent : null;
             var board = r.Snapshot();
             return Results.Ok(new
             {
@@ -169,6 +170,7 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store, int idle 
             e.Owner = item.Owner;
             e.Agent = item.Agent;
             e.PendingTransfer = item.PendingTransfer;
+            e.Room.PendingAgent = item.PendingTransfer ? item.Agent : null;
             e.Room.Replay(item.Data, item.Saved);
         }
         foreach (var e in rooms.Values) e.Room.FinishRestore();

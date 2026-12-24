@@ -8,4 +8,5 @@
   <ItemGroup>
     <Compile Include="../Unified/ReleaseFeed.cs;../Unified/UpdateStore.cs;../Unified/UpdateCache.cs"/>
   </ItemGroup>
+  <ItemGroup><EmbeddedResource Include="../Unified/ReleaseKey.txt" LogicalName="Orbit.ReleaseKey" /></ItemGroup>
 </Project>

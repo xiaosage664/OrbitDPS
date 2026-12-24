@@ -2,7 +2,13 @@
 
 EVE Online 国际服舰队的实时伤害与主动远程维修排行榜。Windows 客户端读取本机中英文战斗日志，支持多角色、悬浮窗、个人高亮和精简榜单。Linux 服务端维护多个独立房间，支持房主转让、移除、恢复及邀请轮换。
 
-[下载 v1.0.1 正式版](https://github.com/xiaosage664/OrbitDPS/releases/tag/v1.0.1) · [Windows 使用说明](Unified/README.md) · [服务端升级及回滚](Deploy/Upgrade-1.0.1.md) · [管理后台](Deploy/Admin.md) · [快速开始](#快速开始)
+[下载 v1.0.2 正式版](https://github.com/xiaosage664/OrbitDPS/releases/tag/v1.0.2) · [Windows 使用说明](Unified/README.md) · [服务端升级及回滚](Deploy/Upgrade-1.0.2.md) · [管理后台](Deploy/Admin.md) · [快速开始](#快速开始)
+
+## v1.0.2 更新
+
+- 保持协议 2。新版客户端和服务端通过已有连接通知房主转让，未协商通知能力时沿用旧逻辑。
+- 一键更新核验签名清单。旧版本首次升级仍使用原校验，详见[发行签名与备份](Deploy/Signing.md)。
+- IPv6 来源按 /64 共享限额。管理员可指定可信 Cloudflare 网段，查看数据库提交耗时、全量检查点大小与房主查询次数。
 
 ## 界面演示
 
@@ -30,11 +36,11 @@ EVE Online 国际服舰队的实时伤害与主动远程维修排行榜。Window
 
 [![OrbitDPS 管理后台的资源曲线和房间列表，包含交战中、已暂停和准备中三种状态](docs/screenshots/admin.png)](docs/screenshots/admin.png)
 
-想自己试用？下载 [Windows 本机联测版](https://github.com/xiaosage664/OrbitDPS/releases/download/v1.0.1/Orbit-Local-v1.0.1-win-x64.zip)，解压后运行 `Demo.cmd` 体验双窗口计分，或运行 `AdminDemo.cmd` 查看模拟后台。无需启动 EVE。
+想自己试用？下载 [Windows 本机联测版](https://github.com/xiaosage664/OrbitDPS/releases/download/v1.0.2/Orbit-Local-v1.0.2-win-x64.zip)，解压后运行 `Demo.cmd` 体验双窗口计分，或运行 `AdminDemo.cmd` 查看模拟后台。无需启动 EVE。
 
-## v1.0.1 正式版
+## v1.0.2 正式版
 
-- 客户端按通信协议检查兼容性，支持 v0.9.7、v1.0.0 与 v1.0.1 服务端。v1.0.0 客户端可继续连接新版服务。
+- 客户端按通信协议检查兼容性，支持 v0.9.7、v1.0.0 与 v1.0.2 服务端。v1.0.0 客户端可继续连接新版服务。
 - 设置中可以清理旧更新、恢复可用的上一版本。启动后自动跳过正在使用的文件，保留原始安装和用户设置。
 - 本机房间控制页显示实际空房期限。源码使用 VERSION 统一发布版本，解决方案为 OrbitDPS.slnx。
 
@@ -55,10 +61,10 @@ v0.9.8 和 v1.0.0 可直接一键更新，较早版本请手动下载。服务�
 
 | 用途 | 文件 | 如何启动 |
 | --- | --- | --- |
-| Windows x64 安装版 | Orbit-Setup-v1.0.1-win-x64.exe | 安装到当前用户，打开 OrbitDPS |
-| 管理员部署 | Orbit-Server-v1.0.1-linux-x64.tar.gz | 按 [Ubuntu 部署指南](Deploy/README.md) 配置独立服务器 |
-| 舰队成员 | Orbit-Client-v1.0.1-win-x64.zip | 完整解压，双击 Public.cmd，填写服务器域名 |
-| 单机模拟 | Orbit-Local-v1.0.1-win-x64.zip | 完整解压，双击 Demo.cmd 打开两个模拟窗口 |
+| Windows x64 安装版 | Orbit-Setup-v1.0.2-win-x64.exe | 安装到当前用户，打开 OrbitDPS |
+| 管理员部署 | Orbit-Server-v1.0.2-linux-x64.tar.gz | 按 [Ubuntu 部署指南](Deploy/README.md) 配置独立服务器 |
+| 舰队成员 | Orbit-Client-v1.0.2-win-x64.zip | 完整解压，双击 Public.cmd，填写服务器域名 |
+| 单机模拟 | Orbit-Local-v1.0.2-win-x64.zip | 完整解压，双击 Demo.cmd 打开两个模拟窗口 |
 
 从 [Releases](https://github.com/xiaosage664/OrbitDPS/releases) 下载程序和 SHA256.txt。所有示例域名都是占位符，项目不提供公共服务器。每个用户均可开房，参与者需使用同一服务端。请从可信来源获取配置，只填域名，不加协议、端口或路径。
 
@@ -83,7 +89,7 @@ v0.9.8 和 v1.0.0 可直接一键更新，较早版本请手动下载。服务�
 ./build-release.ps1
 ~~~
 
-第一个脚本生成 Windows 统一客户端、联测服务和测试程序，包含两房间负载测试。第二个脚本交叉构建 Linux x64 独立服务并下载校验 Caddy。第三个脚本在干净的 out/v1.0.1 下生成安装版、便携版、本机包和 SHA256.txt。可在 Unified/server.txt 中预填可信域名，手动保存的同版本设置优先。
+第一个脚本生成 Windows 统一客户端、联测服务和测试程序，包含两房间负载测试。第二个脚本交叉构建 Linux x64 独立服务并下载校验 Caddy。第三个脚本在干净的 out/v1.0.2 下生成安装版、便携版、本机包和 SHA256.txt。可在 Unified/server.txt 中预填可信域名，手动保存的同版本设置优先。
 
 ## 许可证
 

@@ -36,6 +36,8 @@ td{white-space:normal;overflow-wrap:anywhere;min-width:0}td:nth-child(3){grid-ar
 <main><div class="line"><div><div class="title"><h1>服务概览</h1><span id="ver">OrbitServer</span></div><p id="summary" class="muted">正在读取服务状态…</p></div>
 <div class="kpis"><div>在线角色<strong id="online">—</strong></div><div>房间<strong id="rooms">—</strong></div></div></div>
 <p id="error" role="alert" hidden></p><section id="charts"></section>
+<div id="perf" style="margin:14px 0;padding:12px 16px;background:#152132;border:1px solid #263950;border-radius:12px;color:#bfd4eb;line-height:1.9;font-size:13px" hidden>
+<b style="color:#86c7ff">最近 60 秒</b>　<span id="writes"></span><br><span id="volumes"></span></div>
 <section class="panel"><div class="line"><div class="title"><h2>房间管理</h2><span id="count">0</span></div>
 <div class="tools"><input id="query" type="search" placeholder="搜索房间编号" aria-label="搜索房间编号" maxlength="32"><select id="filter" aria-label="筛选房间状态"><option value="">全部状态</option><option value="Running">交战中</option><option value="Ready">准备中</option><option value="Paused">已暂停</option><option value="Ended">已结束</option></select><button id="refresh">刷新</button></div></div>
 <table><thead><tr><th>房间编号</th><th>状态</th><th>在线 / 席位</th><th>有效时长</th><th>实时 DPS</th><th>实时 RPS</th><th>累计伤害</th><th>累计维修</th><th>管理</th></tr></thead><tbody id="rows"></tbody></table>
@@ -44,6 +46,14 @@ td{white-space:normal;overflow-wrap:anywhere;min-width:0}td:nth-child(3){grid-ar
 <dialog id="modal" aria-labelledby="question"><h2 id="question">确认解散房间？</h2><p id="detail"></p><input id="code" placeholder="输入 8 位房间编号" autocomplete="off" maxlength="8" aria-label="确认房间编号"><p id="failure" role="alert"></p><div class="tools"><button id="cancel">取消</button><button id="confirm" disabled>确认解散</button></div></dialog>
 <div id="toast" role="status" hidden></div>
 <script nonce="__NONCE__">
+function writeStats(point){
+ if(!point)return;
+ const w=point.writes, kib=x=>(x/1024).toFixed(1);
+ $('perf').hidden=false;
+ $('writes').textContent=w&&w.count ? '数据库提交 P50 / P95 / 最大　'+[w.p50,w.p95,w.max].join(' / ')+' ms　·　当前 '+w.perSecond+' 次/秒' : w?'暂无提交':'临时存储';
+ $('volumes').textContent=(w?.checkpointCount?'全量检查点 中位 / 最大　'+kib(w.checkpointP50)+' / '+kib(w.checkpointMax)+' KiB　·　':'')+
+ '启动以来　房主查询 '+point.claimRequests+' 次　·　限流表溢出请求 '+point.overflowRequests+' 次';
+}
 const $=id=>document.getElementById(id),fields=[['cpu','CPU 使用率','%','#85baff'],['rss','常驻内存','MiB','#b8a0ff'],['upload','玩家上行','Mbps','#66dfbf'],['mbps','榜单下行','Mbps','#ffba80']];
 const states={Ready:'准备中',Running:'交战中',Paused:'已暂停',Ended:'已结束'},headers={'X-Orbit-Admin':'1'};
 const fmt=n=>Math.round(n).toLocaleString('en-US'),short=id=>id.slice(0,8).toUpperCase(),duration=n=>[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,'0')).join(':');
@@ -120,7 +130,7 @@ async function load(){
   $('summary').textContent='运行 '+duration(d.uptime)+'　·　'+(d.persistent?'持久化已开启':'临时存储')+'　·　每秒更新';
   $('online').textContent=rooms.reduce((s,r)=>s+r.online,0)+' / '+d.connections;$('rooms').textContent=rooms.length+' / '+d.capacity;
   $('clock').textContent='更新于 '+new Date().toLocaleTimeString('zh-CN',{hour12:false});
-  $('error').hidden=true;charts(d.history)
+  $('error').hidden=true;charts(d.history);writeStats(d.history.at(-1))
  }catch{
   healthy=false;$('error').hidden=false;$('error').textContent='无法更新，数据可能已过期。请检查服务或重新加载页面登录。';
   $('status').textContent='同步中断';$('status').className='badge warn'

@@ -5,6 +5,19 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
+// Exercise the bounded quota table without creating network connections.
+var quotas = new RemoteLimits();
+bool CreateAllowed(string source)
+{
+    var ctx = new DefaultHttpContext();
+    ctx.Request.Path = "/rooms";
+    return quotas.Admit(IPAddress.Parse(source),ctx);
+}
+for (int i=0; i<4096; i++)
+    if (!CreateAllowed($"2001:db8:{i:x}::1")) throw new Exception("source table capacity");
+if (!CreateAllowed("192.0.2.1") || !CreateAllowed("192.0.2.2") || CreateAllowed("192.0.2.3") ||
+    !CreateAllowed("2001:db8:1::2") || quotas.OverflowRequests != 3) throw new Exception("shared overflow quota");
+Console.WriteLine("PASS fixed size source table, bounded overflow, existing quotas retained");
 using var rsa = RSA.Create(2048);
 using var other = RSA.Create(2048);
 var key = new RsaSecurityKey(rsa) { KeyId = "demo-key" };

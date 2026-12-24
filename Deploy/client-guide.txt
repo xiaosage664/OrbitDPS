@@ -1,4 +1,4 @@
-OrbitDPS 1.0.1　Windows x64 公网客户端
+OrbitDPS 1.0.2　Windows x64 公网客户端
 完整说明请双击 Manual.html。
 
 安装版请在开始菜单打开 OrbitDPS。便携版请完整解压并双击 Public.cmd。

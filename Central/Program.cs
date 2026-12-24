@@ -8,6 +8,17 @@ int Option(string name, int fallback, int min, int max)
     if (index + 1 < args.Length && int.TryParse(args[index + 1], out int n) && n >= min && n <= max) return n;
     throw new ArgumentException($"{name} must be between {min} and {max}");
 }
+try
+{
+    bool check = args is ["--check-ranges", _];
+    Visitor.Configure(check ? args[1] : Environment.GetEnvironmentVariable("ORBIT_CF_RANGES"));
+    if (check) { Console.WriteLine("Cloudflare ranges OK"); return 0; }
+}
+catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+{
+    Console.Error.WriteLine($"ORBIT_CF_RANGES 无法加载，未启动服务。{e.Message}");
+    return 2;
+}
 int port = Option("--port", 18769, 0, 65535);
 int publicArg = Array.IndexOf(args, "--public-host");
 string? publicHost = publicArg < 0 ? null : Endpoints.Public(args.ElementAtOrDefault(publicArg + 1) ?? "").Host;
@@ -46,6 +57,7 @@ using var store = database;
 var joins = new Budget(1280, 10);
 var invalidJoins = new Budget(24, 10);
 var claims = new Budget(3000, 10);
+long claimCount = 0;
 var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.WebHost.ConfigureKestrel(k =>
@@ -75,6 +87,8 @@ void Sample()
     var incoming = Interlocked.Read(ref received);
     var point = new {
         utc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), rooms = counters.Rooms, online = counters.Online,
+        writes = store?.Metrics.Sample(ms), claimRequests = Interlocked.Read(ref claimCount),
+        overflowRequests = sources.OverflowRequests,
         cpu = Math.Round(100 * (current - processor) / ms / Environment.ProcessorCount, 1),
         rss = Math.Round(process.WorkingSet64 / 1048576d, 1),
         upload = Math.Round((incoming - previousReceived) * 8 / ms / 1000, 3),
@@ -179,8 +193,11 @@ app.MapGet("/healthz", (HttpContext ctx) =>
     });
 });
 app.MapPost("/rooms", (HttpContext ctx) => registry.Create(ctx.Request.Headers["X-Orbit-Agent"].FirstOrDefault()));
-app.MapPost("/rooms/claim", (HttpContext ctx) => claims.Allow()
-    ? registry.Claim(ctx.Request.Headers.Authorization.ToString()) : Results.StatusCode(429));
+app.MapPost("/rooms/claim", (HttpContext ctx) =>
+{
+    Interlocked.Increment(ref claimCount);
+    return claims.Allow() ? registry.Claim(ctx.Request.Headers.Authorization.ToString()) : Results.StatusCode(429);
+});
 app.MapPost("/rooms/{id}/{action}", async (string id, string action, HttpContext ctx) =>
 {
     string? name = null;

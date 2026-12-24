@@ -61,6 +61,7 @@ public sealed class Server(Room room, bool probeOnly = false) : IAsyncDisposable
                 if (p != null) gen = p.Generation;
             }
             if (p == null) { await Reject(); return; }
+            bool? previousHint = null;
             Board? prev = null;
             long received = 0, stamp = 0;
             while (!ct.IsCancellationRequested)
@@ -74,6 +75,17 @@ public sealed class Server(Room room, bool probeOnly = false) : IAsyncDisposable
                 }
                 // Never acknowledge a batch or a seat until the corresponding transaction is durable.
                 await committed.WaitAsync(ct);
+                // Only negotiated peers receive one small control message on change.
+                if (h.RoleHints)
+                {
+                    bool pending = h.Agent != null && target.PendingAgent == h.Agent;
+                    if (previousHint != pending)
+                    {
+                        await Wire.Send(ws, [2, pending ? (byte)1 : (byte)0], ct);
+                        previousHint = pending;
+                        onSent(2);
+                    }
+                }
                 if (!h.RetiredTotals) b = b with { RetiredDamage = 0, RetiredRepairs = 0 };
                 byte[] delta = Frames.Pack(b, prev);
                 byte[] msg = new byte[delta.Length + 24];

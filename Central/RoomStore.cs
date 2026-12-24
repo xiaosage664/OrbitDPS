@@ -73,8 +73,11 @@ sealed class RoomStore : IDisposable
         }
     }
 
+    public readonly WriteMetrics Metrics = new();
     public void Commit(IEnumerable<StoredRoom> updates, string? remove = null)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        List<int>? sizes = null;
         using var tx = db.BeginTransaction();
         using var cmd = db.CreateCommand();
         cmd.Transaction = tx;
@@ -91,11 +94,14 @@ sealed class RoomStore : IDisposable
         {
             if (item.Data.Base != null) Delete(item.Id);
             id.Value = item.Id;
-            payload.Value = protector.Protect(JsonSerializer.SerializeToUtf8Bytes(item));
+            var bytes = protector.Protect(JsonSerializer.SerializeToUtf8Bytes(item));
+            if (item.Data.Base != null) (sizes ??= []).Add(bytes.Length);
+            payload.Value = bytes;
             cmd.CommandText = "INSERT INTO frames(room,payload) VALUES ($id,$data)";
             cmd.ExecuteNonQuery();
         }
         tx.Commit();
+        Metrics.Record(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, sizes);
     }
 
     public void Dispose()

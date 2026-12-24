@@ -18,6 +18,12 @@ server.stdout.once('data',async d=>{
  await page.goto(url+'/admin');
  await page.waitForFunction(()=>document.querySelector('#online').textContent.startsWith('30 /')&&document.querySelector('.Paused'));
  await page.waitForTimeout(2000);
+ await page.waitForFunction(()=>document.querySelector('#volumes').textContent.includes('房主查询'));
+ const monitor=await browser.newPage();
+ await monitor.goto(url+'/monitor');
+ await monitor.waitForFunction(()=>document.querySelector('#volumes').textContent.includes('限流表溢出'));
+ await monitor.close();
+ console.log('PASS dashboard and monitor telemetry');
  const data=async()=>await (await fetch(url+'/admin/data',{headers})).json();
  let s=await data();assert.equal(s.data.rooms.length,4);
  assert(!/invite|agent|owner|email|SIM-|127\.0\.0\.1/i.test(JSON.stringify(s)));

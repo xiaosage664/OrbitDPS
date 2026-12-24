@@ -13,7 +13,7 @@ public partial class MainWindow
     static string Token() => Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
     string agent = Token();
     bool syncing;
-    long nextSync;
+    long nextSync, nextHint;
     sealed record SavedRoom(string Id, string Origin, string Key, string Agent, Dictionary<string,string> Pilots)
     {
         public override string ToString() => $"{Id[..8]}   ·   {string.Join(", ", Pilots.Keys)}";
@@ -147,11 +147,15 @@ public partial class MainWindow
             }
             manage.Transfer.IsEnabled = manage.RemovePilot.IsEnabled = manage.Targets.SelectedItem != null;
         }
-        if (syncing || Environment.TickCount64 < nextSync || !clients.Values.Any(c => c.Connected)) return;
+        if (syncing || !clients.Values.Any(c => c.Connected)) return;
+        long now = Environment.TickCount64;
+        bool hinted = owner == null && clients.Values.Any(c => c.Connected && c.PendingOwner);
+        if (now < nextSync && (!hinted || now < nextHint)) return;
         var session = owner;
         var source = cts;
         syncing = true;
-        nextSync = Environment.TickCount64 + 3000;
+        nextHint = now + 1500;
+        nextSync = now + (session != null ? 3000 : Client.ClaimDelay(clients.Values.Any(c => c.Connected && c.SupportsHints)));
         try
         {
             if (session != null) await session.Control("status");
@@ -159,6 +163,7 @@ public partial class MainWindow
                 && source is { IsCancellationRequested: false } && clients.Count > 0 && !busy && !Hosting)
             {
                 owner = ticket;
+                nextSync = 0;
                 UpdateRole();
                 Backup();
                 Notify("已接任房主。");

@@ -37,3 +37,4 @@ cloudflared.exe
 *.sqlite*
 *.db
 server.env
+*.p8

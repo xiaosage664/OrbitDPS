@@ -13,7 +13,7 @@ internal sealed record ClientRelease(Version Version, long Size, string Hash)
     public string Url => $"{ReleaseFeed.Project}/releases/download/v{Version}/{FileName}";
 }
 
-internal sealed class ReleaseFeed(HttpClient http)
+internal sealed class ReleaseFeed(HttpClient http, byte[]? testKey = null)
 {
     public const string Project = "https://github.com/xiaosage664/OrbitDPS";
     const string Api = "https://api.github.com/repos/xiaosage664/OrbitDPS/releases/latest";
@@ -69,45 +69,84 @@ internal sealed class ReleaseFeed(HttpClient http)
         if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
             throw new InvalidDataException("GitHub 暂时限制访问，请稍后重试。");
         response.EnsureSuccessStatusCode();
-        return Parse(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false), Current);
+        var release = Parse(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false), Current);
+        if (release == null) return null;
+        var root = $"{Project}/releases/download/v{release.Version}/SHA256.txt";
+        var files = await Task.WhenAll(Small(root, 4096, token), Small(root + ".sig", 64, token)).ConfigureAwait(false);
+        Authenticate(release, files[0], files[1], testKey);
+        verified = release;
+        return release;
     }
 
-    public async Task Download(ClientRelease release, string target, IProgress<int> progress, CancellationToken token)
+    volatile ClientRelease? verified;
+
+    internal static void Authenticate(ClientRelease release, byte[] manifest, byte[] signature, byte[]? key = null)
     {
-        var url = new Uri(release.Url);
+        using var keyText = new StreamReader(typeof(ReleaseFeed).Assembly.GetManifestResourceStream("Orbit.ReleaseKey")!);
+        using var signer = ECDsa.Create();
+        signer.ImportSubjectPublicKeyInfo(key ?? Convert.FromBase64String(keyText.ReadToEnd()), out _);
+        if (signature.Length != 64 || !signer.VerifyData(manifest, signature, HashAlgorithmName.SHA256,
+            DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
+            throw new InvalidDataException("更新签名无效，已停止更新。");
+        var lines = System.Text.Encoding.ASCII.GetString(manifest).Split('\n').Select(x => x.TrimEnd('\r'))
+            .Where(x => x.EndsWith("  " + release.FileName, StringComparison.Ordinal)).ToArray();
+        if (lines.Length != 1 || lines[0] != release.Hash.ToLowerInvariant() + "  " + release.FileName)
+            throw new InvalidDataException("更新版本或摘要与签名清单不符。");
+    }
+
+    async Task<byte[]> Small(string url, int limit, CancellationToken token)
+    {
+        using var response = await Open(new Uri(url), token).ConfigureAwait(false);
+        using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        var bytes = new byte[limit+1];
+        int n = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, token).ConfigureAwait(false);
+        if (n == 0 || n > limit) throw new InvalidDataException("更新签名文件大小异常。");
+        return bytes[..n];
+    }
+
+    async Task<HttpResponseMessage> Open(Uri url, CancellationToken token)
+    {
         for (int hop = 0; hop < 4; hop++)
         {
             using var request = Request(url);
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is Uri next)
             {
+                response.Dispose();
                 url = new Uri(url, next);
                 if (url.Scheme != "https" || !url.IsDefaultPort || url.UserInfo != "" ||
                     url.Host is not ("release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
                     throw new InvalidDataException("更新下载地址不受信任。");
                 continue;
             }
-            response.EnsureSuccessStatusCode();
-            using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            using var file = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buffer = new byte[65536];
-            long total = 0;
-            int last = -1;
-            while (await stream.ReadAsync(buffer, token).ConfigureAwait(false) is int count && count > 0)
-            {
-                total += count;
-                if (total > release.Size) throw new InvalidDataException("下载超过预期大小。");
-                hash.AppendData(buffer, 0, count);
-                await file.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
-                int percent = (int)(100 * total / release.Size);
-                if (last != percent) progress.Report(last = percent);
-            }
-            if (total != release.Size || !release.Hash.Equals(Convert.ToHexString(hash.GetHashAndReset()), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("更新包校验失败，已保留当前版本。");
-            return;
+            if (response.StatusCode == HttpStatusCode.OK) return response;
+            response.Dispose();
+            throw new InvalidDataException("更新文件或签名不可用，请稍后再试。");
         }
         throw new InvalidDataException("下载跳转异常。");
+    }
+
+    public async Task Download(ClientRelease release, string target, IProgress<int> progress, CancellationToken token)
+    {
+        if (release != verified) throw new InvalidDataException("请先验证更新签名。");
+        using var response = await Open(new Uri(release.Url), token).ConfigureAwait(false);
+        using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        using var file = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[65536];
+        long total = 0;
+        int last = -1;
+        while (await stream.ReadAsync(buffer, token).ConfigureAwait(false) is int count && count > 0)
+        {
+            total += count;
+            if (total > release.Size) throw new InvalidDataException("下载超过预期大小。");
+            hash.AppendData(buffer, 0, count);
+            await file.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+            int percent = (int)(100 * total / release.Size);
+            if (last != percent) progress.Report(last = percent);
+        }
+        if (total != release.Size || !release.Hash.Equals(Convert.ToHexString(hash.GetHashAndReset()), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("更新包校验失败，已保留当前版本。");
     }
 
     // Only install files under the exact Windows client subtree, never root scripts or server configuration.
