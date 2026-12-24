@@ -1,0 +1,27 @@
+[Unit]
+Description=Orbit DPS room service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=orbitdps
+Group=orbitdps
+StateDirectory=orbitdps
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/orbitdps
+EnvironmentFile=/etc/orbitdps/server.env
+Environment=DOTNET_CLI_HOME=/var/lib/orbitdps
+ExecStart=/opt/orbitdps/current/server/OrbitServer --port 18769 --public-host $ORBIT_HOST --data /var/lib/orbitdps
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

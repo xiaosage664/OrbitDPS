@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$(FrameworkBase)-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);MEMBER</DefineConstants>
+    <ApplicationManifest>../App/app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Page Include="../App/MainWindow.xaml" Link="MainWindow.xaml"/>
+    <Compile Include="../App/MainWindow.xaml.cs;../App/Entry.cs;../App/Compact.cs;../App/CompactPreferences.cs;../App/ScoreVisuals.cs"/>
+    <Compile Include="../Core/Log.cs;../Core/Protocol.cs;../Core/Client.cs;../Core/BattleHistory.cs;../App/HistoryView.cs"/>
+    <Using Include="System"/>
+    <Using Include="System.Collections.Generic"/>
+    <Using Include="System.IO"/>
+    <Using Include="System.Linq"/>
+    <Using Include="System.Net.Http"/>
+    <Using Include="System.Threading"/>
+    <Using Include="System.Threading.Tasks"/>
+  </ItemGroup>
+</Project>

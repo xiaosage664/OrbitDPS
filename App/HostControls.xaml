@@ -1,0 +1,9 @@
+<UserControl x:Class="App.HostControls" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <StackPanel Orientation="Horizontal">
+  <Button x:Name="Go" Background="#91C6FF" Foreground="#0B2039" FontWeight="SemiBold" Content="开始"/>
+  <Button x:Name="Finish" Content="结束"/>
+  <Button x:Name="Reset" Content="重置"/>
+  <Button x:Name="Copy" Content="复制邀请"/>
+  <Button x:Name="Rotate" Content="换邀请"/>
+ </StackPanel>
+</UserControl>

@@ -1,0 +1,30 @@
+[Unit]
+Description=Orbit HTTPS and WSS gateway
+After=network-online.target orbitdps.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=orbitproxy
+Group=orbitproxy
+StateDirectory=orbitproxy
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/orbitproxy
+EnvironmentFile=/etc/orbitdps/server.env
+Environment=XDG_DATA_HOME=/var/lib/orbitproxy
+Environment=XDG_CONFIG_HOME=/var/lib/orbitproxy
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ExecStart=/opt/orbitdps/current/caddy run --config /etc/orbitdps/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

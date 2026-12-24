@@ -1,0 +1,1 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>$(FrameworkBase)</TargetFramework><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><Compile Include="../Unified/RoomSession.cs" Link="RoomSession.cs"/><ProjectReference Include="../Core/Core.csproj"/><None Update="samples.txt" CopyToOutputDirectory="PreserveNewest"/></ItemGroup></Project>

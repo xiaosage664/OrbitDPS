@@ -1,0 +1,8 @@
+[ 2026.01.01 10:00:00 ] (combat) <color=0xff00ffff><b>500</b> <font size=10>对</font> <b>测试目标</b> - 鱼雷 - 命中
+[ 2026.01.01 10:00:00 ] (combat) <color=0xff00ffff><b>500</b> <font size=10>对</font> <b>测试目标</b> - 鱼雷 - 命中
+[ 2026.01.01 10:00:01 ] (combat) <color=0xff00ffff><b>787</b> <color=0x77ffffff><font size=10>to</font> Example - Laser - Hits
+[ 2026.01.01 10:00:02 ] (combat) 987 to Example - Hammerhead II - Penetrates
+[ 2026.01.01 10:00:02 ] (combat) <color=0xffcc0000><b>344</b> from Example - Drone - Hits
+[ 2026.01.01 10:00:02 ] (combat) <color=0xffcc0000><b>345</b> 来自 测试 - 武器 - 命中
+[ 2026.01.01 10:00:02 ] (combat) 300 GJ energy neutralized
+[ 2026.01.01 10:00:03 ] (combat) Your weapon misses Example

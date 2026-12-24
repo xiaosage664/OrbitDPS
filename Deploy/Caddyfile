@@ -1,0 +1,18 @@
+{
+    admin off
+    # TEST_GLOBAL
+}
+
+https://{$ORBIT_HOST} {
+    # TEST_SITE
+    @api path /healthz /rooms /rooms/* /fleet
+    handle @api {
+        reverse_proxy 127.0.0.1:18769 {
+            header_up X-Orbit-Source {remote_host}
+            header_up X-Forwarded-Proto https
+        }
+    }
+    handle {
+        respond 404
+    }
+}

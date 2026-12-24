@@ -1,0 +1,103 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orbit · 本机房间管理</title>
+<style>
+*{box-sizing:border-box}body{background:#0e1520;color:#edf4ff;font:14px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif;margin:0}
+main{max-width:950px;margin:auto;padding:38px 24px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+b{color:#8fc5ff}h1{font-size:24px;margin:18px 0 5px}h2{font-size:17px;margin:0}p,small,footer{color:#adc1da}p{margin:6px 0 16px}
+button{font:inherit;cursor:pointer;background:#253a56;color:#dcecff;border:0;border-radius:6px;padding:7px 13px}button:hover{filter:brightness(1.18)}
+.primary{background:#92c7ff;color:#0b2039;font-weight:600}button:disabled{opacity:.4;cursor:default}.danger{color:#ffb3ae;background:transparent}
+article,#empty{background:#151f2f;border:1px solid #30435e;border-radius:12px;padding:20px;margin-bottom:15px}
+#empty{text-align:center;padding:40px 15px}#empty[hidden]{display:none}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:16px 0;margin:12px 0;border-block:1px solid #2c4059}
+strong{display:block;font:600 20px/1.4 "Segoe UI";font-variant-numeric:tabular-nums}em{font-style:normal;color:#91c2fd;background:#203653;padding:2px 9px;border-radius:6px}
+#notice{color:#ffce95;min-height:26px}.actions{display:flex;gap:6px;flex-wrap:wrap}footer{font-size:12px;margin-top:20px}
+@media(max-width:650px){.metrics{grid-template-columns:1fr 1fr}main{padding:18px 12px}}
+</style>
+<main>
+<header><div><b>◢◢　ORBIT</b>　<small>本机测试版　/　v0.9.4</small></div><small id="health">连接中</small></header>
+<div class="row"><h1>我的房间</h1><button id="create" class="primary">＋ 创建房间</button></div>
+<p>复制邀请后，在同一台电脑的 Orbit 客户端粘贴并加入。每个房间独立计时，最多 256 个角色。</p>
+<div id="notice" role="status"></div>
+<div id="empty"><h2>还没有房间</h2><p>创建两个房间，就可以分别测试开始、暂停和结算。</p></div>
+<div id="list"></div>
+<footer>仅管理此标签页创建的房间。刷新可恢复，关闭标签页会丢失管理凭证。默认空房 15 分钟后清理。重启服务自动恢复未过期房间，停机时间计入房主 10 分钟恢复期限。</footer>
+</main>
+<template id="card"><article>
+<div class="row"><h2></h2><em>准备中</em></div>
+<div class="metrics"><div><small>在线 / 已占席位</small><strong></strong></div><div><small>计时</small><strong></strong></div><div><small>舰队 DPS</small><strong style="color:#8fc5ff"></strong></div><div><small>累计伤害</small><strong></strong></div></div>
+<div class="row"><div class="actions"><button class="primary" data-op="start">开始</button><button data-op="end">结束</button><button data-op="reset">重置</button></div>
+<div class="actions"><button data-op="copy">复制邀请</button><button data-op="rotate">换邀请</button><button data-op="close" class="danger">解散</button></div></div>
+</article></template>
+<script>
+const q=s=>document.querySelector(s), entries=new Map(), key='orbit-local-090';
+const phases={Ready:'准备中',Running:'交战中',Paused:'已暂停',Ended:'已结束'};
+const note=text=>q('#notice').textContent=text;
+function persist(){
+ q('#empty').hidden=entries.size>0;
+ try{sessionStorage.setItem(key,JSON.stringify([...entries.values()].map(x=>x.ticket)))}catch{note('当前浏览器无法保留管理凭证，请勿刷新。')}
+}
+async function post(path,owner){
+ const headers={'X-Orbit':'1'};
+ if(owner)headers.Authorization='Bearer '+owner;
+ const r=await fetch('/rooms'+path,{method:'POST',headers,signal:AbortSignal.timeout(6000)});
+ if(!r.ok)throw Error(String(r.status));
+ return r.status===204?null:r.json()
+}
+async function update(item,action='status'){
+ const {ticket:t,card:c}=item;
+ if(action==='status'&&item.busy)return;
+ const seq=++item.seq;
+ if(action!=='status')item.busy=true;
+ try{
+  const data=await post('/'+t.id+'/'+action,t.owner);
+  if(seq!==item.seq)return;
+  if(!data){entries.delete(t.id);c.remove();persist();return}
+  t.invite=data.invite;
+  c.querySelector('h2').textContent='房间 '+t.id.slice(0,8).toUpperCase()+'　·　第 '+data.round+' 场';
+  c.querySelector('em').textContent=phases[data.state];
+  let nums=[data.online+' / '+data.seats,[Math.floor(data.seconds/3600),Math.floor(data.seconds/60)%60,data.seconds%60].map(v=>String(v).padStart(2,'0')).join(':'),Math.round(data.fleetDps).toLocaleString(),data.damage.toLocaleString()];
+  c.querySelectorAll('strong').forEach((el,i)=>el.textContent=nums[i]);
+  const start=c.querySelector('.primary');
+  start.disabled=data.state==='Ended';
+  start.dataset.op={Running:'pause',Paused:'resume'}[data.state]||'start';
+  start.textContent={Running:'暂停',Paused:'继续'}[data.state]||'开始';
+  c.querySelector('[data-op=end]').disabled=!['Running','Paused'].includes(data.state);
+  if(action==='rotate'){persist();note('已更换邀请，请复制新的邀请。')}
+ }catch(e){
+  if(seq!==item.seq)return;
+  if(e.message==='403'){entries.delete(t.id);c.remove();persist();note('房间已失效或管理权限已转移。')}
+  else if(e.message==='409')note('当前状态不允许此操作。');
+  else c.querySelector('em').textContent='同步中断';
+ }finally{if(seq===item.seq)item.busy=false}
+}
+function mount(ticket){
+ const card=q('#card').content.firstElementChild.cloneNode(true),item={ticket,card,seq:0};
+ entries.set(ticket.id,item);q('#list').prepend(card);
+ card.onclick=async e=>{
+  const op=e.target.dataset.op;
+  if(!op||item.busy)return;
+  if(op==='copy'){
+   const invite='ws://'+location.host+'/fleet#'+ticket.invite;
+   try{await navigator.clipboard.writeText(invite);note('邀请已复制，仅限本机客户端使用。')}catch{prompt('请复制本机邀请',invite)}
+   return
+  }
+  if(['close','reset','rotate','end'].includes(op)&&!confirm('确认'+e.target.textContent+'？'))return;
+  note('');await update(item,op)
+ };
+ update(item);
+}
+q('#create').onclick=async e=>{
+ const btn=e.target;btn.disabled=true;
+ try{mount(await post(''));persist();note('已创建。点击复制邀请，再用客户端加入。')}
+ catch(e){note(e.message==='429'?'房间数量已达上限，请先解散空房。':'创建失败，请检查服务状态。')}
+ finally{btn.disabled=false}
+};
+try{for(const t of JSON.parse(sessionStorage.getItem(key)||'[]'))mount(t)}catch{}
+persist();
+async function poll(){
+ try{const res=await fetch('/healthz',{signal:AbortSignal.timeout(3000)});q('#health').textContent=res.ok?((await res.json()).persistent?'● 服务在线 · 已启用持久化':'● 临时服务'):'服务异常'}catch{q('#health').textContent='服务离线'}
+ await Promise.all([...entries.values()].map(item=>update(item)));
+ setTimeout(poll,1000)
+}
+poll()
+</script></html>

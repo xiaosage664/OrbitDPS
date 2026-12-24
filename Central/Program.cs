@@ -1,0 +1,145 @@
+using System.Net;
+using Fleet;
+
+int Option(string name, int fallback, int min, int max)
+{
+    int index = Array.IndexOf(args, name);
+    if (index == -1) return fallback;
+    if (index + 1 < args.Length && int.TryParse(args[index + 1], out int n) && n >= min && n <= max) return n;
+    throw new ArgumentException($"{name} must be between {min} and {max}");
+}
+int port = Option("--port", 18769, 0, 65535);
+int publicArg = Array.IndexOf(args, "--public-host");
+string? publicHost = publicArg < 0 ? null : Endpoints.Public(args.ElementAtOrDefault(publicArg + 1) ?? "").Host;
+var sources = new RemoteLimits();
+int capacity = Option("--rooms", 8, 1, 64);
+int connections = Option("--connections", 640, 1, 16384);
+int idle = Option("--idle-seconds", 900, 1, 86400);
+int timeout = Option("--owner-timeout", 600, 2, 86400);
+int dataArg = Array.IndexOf(args, "--data");
+if (dataArg >= 0 && (dataArg + 1 == args.Length || args[dataArg + 1].StartsWith("--")))
+    throw new ArgumentException("--data requires a directory");
+string? path = dataArg >= 0 ? args[dataArg + 1] : port == 0 ? null :
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OrbitFleetDps", "Server", port.ToString());
+if (publicHost != null && path == null) throw new ArgumentException("Public mode requires persistent storage");
+RoomStore? database = null;
+int recovered;
+RoomRegistry registry;
+try
+{
+    database = path == null ? null : new RoomStore(path);
+    registry = new RoomRegistry(capacity, timeout, database);
+    recovered = registry.Restore(Room.Utc() - idle);
+}
+catch (Exception ex)
+{
+    database?.Dispose();
+    Console.Error.WriteLine($"无法加载房间，未启动服务。请检查是否重复启动、数据目录权限、数据库或密钥。{ex.GetType().Name}");
+    return 2;
+}
+using var store = database;
+var joins = new Budget(1280, 10);
+var invalidJoins = new Budget(24, 10);
+var claims = new Budget(3000, 10);
+var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+builder.WebHost.ConfigureKestrel(k =>
+{
+    k.Listen(IPAddress.Loopback, port);
+    k.Limits.MaxConcurrentUpgradedConnections = connections;
+    k.Limits.MaxRequestBodySize = 1024;
+    k.AddServerHeader = false;
+});
+await using var app = builder.Build();
+using var stream = typeof(RoomRegistry).Assembly.GetManifestResourceStream("OrbitServer.Control.html")!;
+string page = new StreamReader(stream).ReadToEnd();
+app.Use(async (ctx, next) =>
+{
+    var req = ctx.Request;
+    if (publicHost != null)
+    {
+        // Only a dedicated local proxy sets these headers. Never trust arbitrary forwarding chains.
+        if (req.Host.Host != publicHost || req.Headers["X-Forwarded-Proto"] != "https" ||
+            !IPAddress.TryParse(req.Headers["X-Orbit-Source"].ToString(), out var source) ||
+            req.Headers.ContainsKey("Origin") || req.QueryString.HasValue)
+        {
+            ctx.Response.StatusCode = 403;
+            return;
+        }
+        if (!sources.Admit(source, req.Path))
+        {
+            ctx.Response.StatusCode = 429;
+            return;
+        }
+        if (req.Path.Value?.TrimEnd('/').Equals("/rooms", StringComparison.OrdinalIgnoreCase) == true && req.Headers["X-Orbit-Agent"].ToString().Length != 48)
+        {
+            ctx.Response.StatusCode = 400;
+            return;
+        }
+    }
+    else if (req.Host.Host != "127.0.0.1" ||
+        (req.Headers.TryGetValue("Origin", out var origin) && origin != $"http://{req.Host}"))
+    {
+        ctx.Response.StatusCode = 403;
+        return;
+    }
+    if (req.Method == "POST" && req.Headers["X-Orbit"] != "1")
+    {
+        ctx.Response.StatusCode = 403;
+        return;
+    }
+    ctx.Response.Headers.CacheControl = "no-store";
+    ctx.Response.Headers["X-Frame-Options"] = "DENY";
+    await next();
+});
+app.UseWebSockets();
+if (publicHost == null) app.MapGet("/", () => Results.Content(page, "text/html; charset=utf-8"));
+app.MapGet("/healthz", () => Results.Ok(new { version = Endpoints.Version, publicHost, status = "ok", persistent = store != null, recovered }));
+app.MapPost("/rooms", (HttpContext ctx) => registry.Create(ctx.Request.Headers["X-Orbit-Agent"].FirstOrDefault()));
+app.MapPost("/rooms/claim", (HttpContext ctx) => claims.Allow()
+    ? registry.Claim(ctx.Request.Headers.Authorization.ToString()) : Results.StatusCode(429));
+app.MapPost("/rooms/{id}/{action}", async (string id, string action, HttpContext ctx) =>
+{
+    string? name = null;
+    if (action is "kick" or "transfer")
+    {
+        if (!ctx.Request.HasJsonContentType()) return Results.BadRequest();
+        try { name = await ctx.Request.ReadFromJsonAsync<string>(); }
+        catch (System.Text.Json.JsonException) { return Results.BadRequest(); }
+    }
+    return registry.Command(id, ctx.Request.Headers.Authorization.ToString(), action, name);
+});
+app.MapGet("/fleet", (HttpContext ctx) => !joins.Allow() ? Results.StatusCode(429).ExecuteAsync(ctx) : Server.ServeFleet(ctx, registry.Resolve, registry.CountBytes, admitFailure: invalidJoins.Allow, stopping: app.Lifetime.ApplicationStopping));
+await app.StartAsync();
+Console.WriteLine($"ORBIT_READY {app.Urls.Single()}");
+Console.WriteLine(store == null ? "临时服务，不保存数据" : $"已恢复 {recovered} 个房间 · 数据目录 {path}");
+Console.WriteLine($"{publicHost ?? "本机"} 多房间服务 · 最多 {capacity} 个房间 / {connections} 个连接 · Ctrl+C 停止");
+if (publicHost == null && OperatingSystem.IsWindows() && args.Contains("--open"))
+{
+    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(app.Urls.Single()) { UseShellExecute = true }); }
+    catch (System.ComponentModel.Win32Exception) { Console.WriteLine("请在浏览器打开上方地址。"); }
+}
+if (args.Contains("--stop-on-stdin") && Console.IsInputRedirected)
+{
+    _ = Task.Run(() =>
+    {
+        if (Console.ReadLine() == "stop") app.Lifetime.StopApplication();
+    });
+}
+using var tick = new PeriodicTimer(TimeSpan.FromMilliseconds(120));
+long nextExpiry = 0;
+var stopping = app.Lifetime.ApplicationStopping;
+try
+{
+    while (await tick.WaitForNextTickAsync(stopping))
+    {
+        registry.Save();
+        if (Room.Utc() < nextExpiry) continue;
+        registry.Expire(Room.Utc() - idle);
+        nextExpiry = Room.Utc() + Math.Min(idle, Math.Min(timeout, 15));
+    }
+}
+catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
+await app.StopAsync(TimeSpan.FromSeconds(5));
+registry.Save();
+return 0;

@@ -1,0 +1,21 @@
+<UserControl x:Class="App.RoomActions" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <StackPanel>
+  <Border Height="1" Background="#263449" Margin="0,18,0,14"/>
+  <DockPanel>
+   <Button x:Name="Create" DockPanel.Dock="Right" Content="创建房间" Padding="18,9" VerticalAlignment="Center"
+           Background="#274970" Foreground="#CFE6FF" FontWeight="SemiBold"/>
+   <StackPanel>
+    <TextBlock Text="自己开房" Foreground="#EDF4FF" FontSize="16" FontWeight="SemiBold"/>
+    <TextBlock Text="创建后复制邀请，发给使用相同服务的队员。" FontSize="12" Foreground="#A7BDD5" Margin="0,5,0,0"/>
+   </StackPanel>
+  </DockPanel>
+  <DockPanel Margin="0,12,0,0" x:Name="RestoreBar" Visibility="Collapsed">
+   <Button DockPanel.Dock="Right" Content="恢复房间" x:Name="Recover" Padding="14,5"/>
+   <ComboBox Style="{DynamicResource RoomPicker}" x:Name="Saved" Margin="0,0,8,0" VerticalContentAlignment="Center"/>
+  </DockPanel>
+  <DockPanel>
+  <Button x:Name="Check" DockPanel.Dock="Right" Content="检查连接" Margin="0,10,0,0" Visibility="Collapsed"/>
+  <TextBlock x:Name="Service" Foreground="#91C6FF" Text="仅限本机  ·  服务重启后，未过期的房间会自动恢复" Margin="0,16,0,0" FontSize="12"/>
+  </DockPanel>
+ </StackPanel>
+</UserControl>
