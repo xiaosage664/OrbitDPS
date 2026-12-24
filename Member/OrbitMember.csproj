@@ -20,4 +20,5 @@
     <Using Include="System.Threading"/>
     <Using Include="System.Threading.Tasks"/>
   </ItemGroup>
+<ItemGroup><EmbeddedResource Include="../Core/ShipNames.txt" LogicalName="Fleet.ShipNames.txt"/></ItemGroup>
 </Project>

@@ -35,6 +35,11 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store)
     long bytes;
     public void CountBytes(int count) => Interlocked.Add(ref bytes, count);
 
+    public (int Rooms, int Online, long Bytes) Counters()
+    {
+        lock (rooms) return (rooms.Count, rooms.Values.Sum(e => e.Room.OnlineCount), Interlocked.Read(ref bytes));
+    }
+
     public Room? Resolve(string invite)
     {
         lock (rooms)
@@ -102,6 +107,7 @@ sealed class RoomRegistry(int capacity, int timeout, RoomStore? store)
             {
                 id, invite = r.Invite, board.Round, state = board.State.ToString(), board.Seconds,
                 online = board.Rows.Count(x => x.Online), seats = board.Rows.Length,
+                repairs = board.Rows.Sum(x => x.Repairs), fleetRps = board.Rows.Sum(x => x.RecentRepairs) / 30d,
                 damage = board.Rows.Sum(x => x.Total), fleetDps = board.Rows.Sum(x => x.Live),
                 serverBytes = Interlocked.Read(ref bytes)
             });

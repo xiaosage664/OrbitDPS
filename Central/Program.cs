@@ -53,9 +53,60 @@ builder.WebHost.ConfigureKestrel(k =>
 await using var app = builder.Build();
 using var stream = typeof(RoomRegistry).Assembly.GetManifestResourceStream("OrbitServer.Control.html")!;
 string page = new StreamReader(stream).ReadToEnd();
+using var process = System.Diagnostics.Process.GetCurrentProcess();
+using var monitorStream = typeof(RoomRegistry).Assembly.GetManifestResourceStream("OrbitServer.Monitor.html")!;
+string monitor = new StreamReader(monitorStream).ReadToEnd();
+var samples = new Queue<object>();
+long sampled = Environment.TickCount64, sent = 0;
+double processor = process.TotalProcessorTime.TotalMilliseconds;
+void Sample()
+{
+    var now = Environment.TickCount64;
+    double ms = now - sampled;
+    if (ms < 1000) return;
+    process.Refresh();
+    var current = process.TotalProcessorTime.TotalMilliseconds;
+    var counters = registry.Counters();
+    var point = new {
+        utc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), rooms = counters.Rooms, online = counters.Online,
+        cpu = Math.Round(100 * (current - processor) / ms / Environment.ProcessorCount, 1),
+        rss = Math.Round(process.WorkingSet64 / 1048576d, 1),
+        mbps = Math.Round((counters.Bytes - sent) * 8 / ms / 1000, 3)
+    };
+    lock (samples)
+    {
+        samples.Enqueue(point);
+        if (samples.Count > 60) samples.Dequeue();
+    }
+    sampled = now; sent = counters.Bytes; processor = current;
+}
 app.Use(async (ctx, next) =>
 {
     var req = ctx.Request;
+    // Local-only even when the public gateway is enabled. No forwarding or room credentials.
+    if (req.Path == "/monitor" || req.Path == "/monitor/data")
+    {
+        if (req.Method != "GET" || req.Host.Host != "127.0.0.1" ||
+            ctx.Connection.RemoteIpAddress is not { } addr || !IPAddress.IsLoopback(addr) ||
+            req.Headers.ContainsKey("X-Orbit-Source") || req.Headers.ContainsKey("X-Forwarded-For") ||
+            req.Headers.ContainsKey("X-Forwarded-Proto") ||
+            (req.Headers.TryGetValue("Origin", out var src) && src != $"http://{req.Host}") ||
+            (req.Headers.TryGetValue("Sec-Fetch-Site", out var site) && site != "none" && site != "same-origin"))
+        {
+            ctx.Response.StatusCode = 404;
+            return;
+        }
+        ctx.Response.Headers.CacheControl = "no-store";
+        ctx.Response.Headers.XFrameOptions = "DENY";
+        if (req.Path == "/monitor") await Results.Content(monitor, "text/html; charset=utf-8").ExecuteAsync(ctx);
+        else
+        {
+            object[] history;
+            lock (samples) history = samples.ToArray();
+            await Results.Json(new { version = Endpoints.Version, capacity, connections, persistent = store != null, history }).ExecuteAsync(ctx);
+        }
+        return;
+    }
     if (publicHost != null)
     {
         // Only a dedicated local proxy sets these headers. Never trust arbitrary forwarding chains.
@@ -133,7 +184,7 @@ if (args.Contains("--stop-on-stdin") && Console.IsInputRedirected)
         if (Console.ReadLine() == "stop") app.Lifetime.StopApplication();
     });
 }
-using var tick = new PeriodicTimer(TimeSpan.FromMilliseconds(120));
+using var tick = new PeriodicTimer(TimeSpan.FromMilliseconds(65));
 long nextExpiry = 0;
 var stopping = app.Lifetime.ApplicationStopping;
 try
@@ -141,6 +192,7 @@ try
     while (await tick.WaitForNextTickAsync(stopping))
     {
         registry.Save();
+        Sample();
         if (Room.Utc() < nextExpiry) continue;
         registry.Expire(Room.Utc() - idle);
         nextExpiry = Room.Utc() + Math.Min(idle, Math.Min(timeout, 15));

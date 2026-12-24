@@ -42,6 +42,15 @@ static class ProxyChecks
             if (await Call(edge, "192.0.2.11", 200) != "cloudflare" ||
                 await Call(edge6, "2001:db8::1", 200) != "cloudflare" ||
                 await Call("104.32.0.1", "192.0.2.11", 200) != "direct") throw new Exception("Wrong route");
+            await Call(edge, "192.0.2.11", 404, "/monitor/data");
+            using (var denied = new HttpRequestMessage(HttpMethod.Get, "/monitor"))
+            {
+                denied.Headers.Host = host;
+                denied.Headers.Add("X-Orbit-Source", edge);
+                using var response = await api.SendAsync(denied);
+                if ((int)response.StatusCode != 404) throw new Exception("monitor exposed");
+            }
+            Console.WriteLine("PASS monitor unavailable via proxy");
             Console.WriteLine("PASS IPv4/IPv6 Cloudflare, direct and privacy");
             foreach (var bad in new string?[] { null, "1234", "bad", "127.0.0.1", "10.0.0.1, 10.0.0.2", "1.2.3.4:8888", "fe80::1%9", "240.0.0.1" })
                 await Call(edge, bad, 403);

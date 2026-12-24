@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>$(FrameworkBase)-windows</TargetFramework>
-    <Version>0.9.5</Version>
+    <Version>0.9.6</Version>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
@@ -23,4 +23,5 @@
     <Using Include="System.Threading"/>
     <Using Include="System.Threading.Tasks"/>
   </ItemGroup>
+<ItemGroup><EmbeddedResource Include="../Core/ShipNames.txt" LogicalName="Fleet.ShipNames.txt"/></ItemGroup>
 </Project>

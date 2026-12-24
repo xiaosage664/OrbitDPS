@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orbit · 服务端监控</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c131e;color:#e9f1ff;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1020px;margin:auto;padding:44px 24px}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+b{color:#8ac5ff;letter-spacing:1px}h1{margin:22px 0 2px;font-size:26px}p,small,footer{color:#a1b4cc}em{font-style:normal;color:#76e3c0;padding:5px 12px;background:#14322f;border-radius:6px}
+#cards{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:24px 0}
+article{padding:20px;background:#152132;border:1px solid #263950;border-radius:12px}strong{font-size:31px;line-height:1.8}svg{width:100%;height:88px;display:block;background:repeating-linear-gradient(#28394d 0 1px,transparent 1px 29px)}
+footer{font-size:12px}#status.bad{color:#ffb38e;background:#482821}@media(max-width:640px){#cards{grid-template-columns:1fr}main{padding:22px 14px}}
+</style><main><header><b>◢◢　ORBIT　 /　<span id="version"></span></b><em id="status">正在连接</em></header>
+<h1>服务端实时监控</h1><section><span id="rooms">等待首个样本</span><small id="clock"></small></section>
+<div id="cards"></div><footer><span>最近 60 次采样 · 约每秒刷新 · 图表按各自峰值缩放</span><span>CPU 与内存仅统计 OrbitServer，榜单流量不含 TLS 和网关开销</span></footer></main>
+<script>
+const $=id=>document.getElementById(id), fields=[
+['online','在线角色','人','#8ac5ff'],['mbps','榜单下行','Mbps','#73e0c3'],['cpu','进程 CPU','%','#bbacff'],['rss','常驻内存','MiB','#efbe87']];
+for(const [key,label,unit,color] of fields){
+ const a=document.createElement('article');a.id=key;
+ a.innerHTML='<section><span>'+label+'</span><small></small></section><strong>—</strong>　'+unit+'<svg viewBox="0 0 590 88" preserveAspectRatio="none"><polygon fill="'+color+'" opacity=".09"/><polyline fill="none" stroke="'+color+'" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
+ $('cards').append(a)
+}
+async function refresh(){
+ try{
+ const r=await fetch('/monitor/data',{cache:'no-store',signal:AbortSignal.timeout(3000)});if(!r.ok)throw Error();
+ const {version,capacity,connections,persistent,history:h}=await r.json();
+ $('version').textContent='v'+version;
+ if(!h.length)return;
+ const last=h.at(-1);
+ $('status').className='';$('status').textContent='● 服务在线';
+ $('rooms').textContent='房间 '+last.rooms+' / '+capacity+'　　连接上限 '+connections+'　　'+(persistent?'持久化已开启':'临时服务');
+ $('clock').textContent='上次采样 '+new Date(last.utc*1000).toLocaleTimeString();
+ for(const [key] of fields){
+ const a=$(key),peak=Math.max(...h.map(v=>v[key])), scale=Math.max(peak,0.001);
+ a.querySelector('strong').textContent=last[key];a.querySelector('small').textContent='峰值 '+peak;
+ const pts=h.map((v,i)=>((60-h.length+i)*10)+','+(86-81*v[key]/scale)).join(' ');
+ a.querySelector('polyline').setAttribute('points',pts);
+ a.querySelector('polygon').setAttribute('points',((60-h.length)*10)+',88 '+pts+' 590,88');
+ }
+ }catch{$('status').textContent='连接中断 · 数据已暂停';$('status').className='bad'}
+ finally{setTimeout(refresh,1000)}
+}
+refresh()
+</script></html>

@@ -18,13 +18,7 @@ public partial class MainWindow
 #if UNIFIED
         if (args is ["--public"])
         {
-            try { window.ConfigurePublic(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "server.txt"))); }
-            catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
-            {
-                MessageBox.Show("请在 Client 下的 server.txt 中填写单个公网服务器域名。", "Orbit");
-                window.tray.Dispose();
-                return;
-            }
+            window.ConfigurePublic(Path.Combine(AppContext.BaseDirectory, "server.txt"));
         }
         if (args is ["--demo", "left" or "right"]) window.ConfigureDemo(args[1]);
         if (args is ["--unified-check", var serverPath, var output])

@@ -33,7 +33,7 @@ public partial class MainWindow
         pinMine = value;
         PinMine.Background = pinMine ? Ice : Brush("#2B405D");
         PinMine.Foreground = pinMine ? Brush("#0B2039") : Light;
-        PinMine.ToolTip = pinMine ? "已按累计伤害置顶本机角色，点击取消" : "将所有本机角色按累计伤害置顶，保留舰队名次";
+        PinMine.ToolTip = pinMine ? $"已按{AmountLabel}置顶本机角色，点击取消" : $"将所有本机角色按{AmountLabel}置顶，保留舰队名次";
     }
 
     void MiniBodyChanged(object sender, SizeChangedEventArgs e)
@@ -84,7 +84,7 @@ public partial class MainWindow
     void MiniDown(object sender, MouseButtonEventArgs e)
     {
         dragStart = null;
-        if (PinMine.IsMouseOver || BackToBoard.IsMouseOver) return;
+        if (PinMine.IsMouseOver || MiniMetric.IsMouseOver || BackToBoard.IsMouseOver) return;
         dragStart = e.GetPosition(this);
         if (e.ClickCount >= 2) SetCompact(false);
         e.Handled = true;
@@ -93,7 +93,7 @@ public partial class MainWindow
     void MiniMove(object sender, MouseEventArgs e)
     {
         if (e.LeftButton != MouseButtonState.Pressed) { dragStart = null; return; }
-        if (dragStart is not Point start || PinMine.IsMouseCaptured || BackToBoard.IsMouseCaptured) return;
+        if (dragStart is not Point start || PinMine.IsMouseCaptured || MiniMetric.IsMouseCaptured || BackToBoard.IsMouseCaptured) return;
         var delta = e.GetPosition(this) - start;
         if (Math.Abs(delta.X) >= SystemParameters.MinimumHorizontalDragDistance ||
             Math.Abs(delta.Y) >= SystemParameters.MinimumVerticalDragDistance) DragMove();
@@ -142,7 +142,7 @@ public partial class MainWindow
     void RenderCompact(Board? board, Row[] ranked)
     {
         MiniTotal.Text = board == null ? "—" : board.Rows.Sum(row => row.Live).ToString("N0");
-        compactHeader.Set(false, sort + 2, "#", "角色", "实时", "平均", "累计伤害");
+        compactHeader.Set(false, sort + 2, "#", "角色", "实时", "平均", AmountLabel);
         var entries = ranked.Select((pilot, i) => (pilot, rank: i + 1));
         var pinned = pinMine
             ? entries.Where(item => mine.Contains(item.pilot.Name)).OrderByDescending(item => item.pilot.Total)

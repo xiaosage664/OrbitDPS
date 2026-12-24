@@ -58,7 +58,10 @@ public partial class MainWindow : Window
     BattleHistory? archive;
     string failure = "", historyError = "";
     string HistoryFolder => Path.Combine(local, "History");
-    Board? CurrentView() => clients.Values.Select(c => c.View).OfType<Board>().MaxBy(b => b.Version);
+    // A restarted server starts its frame counter over. Offline pilots can retain
+    // higher frame numbers from the previous process.
+    Board? CurrentView() => clients.Values.Where(c => c.Connected).Select(c => c.View)
+        .OfType<Board>().MaxBy(b => b.Version) ?? last;
     void Archive(Board? b)
     {
         if (archive == null || AutoSave.IsChecked != true || b == null) return;
@@ -73,6 +76,37 @@ public partial class MainWindow : Window
         Archive(CurrentView() ?? last);
     }
     Board? last;
+    void SaveWindowSettings()
+    {
+        try
+        {
+            Directory.CreateDirectory(local);
+            File.WriteAllLines(Path.Combine(local, SettingsFile), [SavedDomain, BackgroundLevel.Value.ToString(), (AutoSave.IsChecked == true).ToString()]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status.Text = "无法保存窗口设置，请检查目录权限。";
+        }
+    }
+
+    void LoadWindowSettings()
+    {
+        BackgroundLevel.Value = 1;
+        AutoSave.IsChecked = true;
+        try
+        {
+            string[] lines = File.ReadAllLines(Path.Combine(local, SettingsFile));
+#if LOCAL_HOST
+            hostLobby.Domain.Text = HostCheck.Normalize(lines[0]);
+#endif
+            BackgroundLevel.Value = Math.Clamp(double.Parse(lines[1]), 0.35, 1);
+            // v0.7.2 and earlier stored the save flag in the fourth line.
+            AutoSave.IsChecked = lines.Length < 3 || lines[lines.Length >= 4 ? 3 : 2] != "False";
+        }
+        catch { }
+        LoadCompactPreferences();
+    }
+
     public MainWindow()
     {
         InitializeComponent();
@@ -102,18 +136,7 @@ public partial class MainWindow : Window
         {
             handle = new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(handle).AddHook(Proc);
-            try
-            {
-                string[] lines = File.ReadAllLines(Path.Combine(local, SettingsFile));
-#if LOCAL_HOST
-                hostLobby.Domain.Text = HostCheck.Normalize(lines[0]);
-#endif
-                BackgroundLevel.Value = Math.Clamp(double.Parse(lines[1]), 0.35, 1);
-                // v0.7.2 and earlier stored the save flag in the fourth line.
-                AutoSave.IsChecked = lines.Length < 3 || lines[lines.Length >= 4 ? 3 : 2] != "False";
-            }
-            catch { }
-            LoadCompactPreferences();
+            LoadWindowSettings();
         };
         Loaded += (_, _) => Refresh(this, new());
         PreviewKeyDown += (_, e) =>
@@ -138,8 +161,7 @@ public partial class MainWindow : Window
                 try
                 {
                     SaveCurrent();
-                    Directory.CreateDirectory(local);
-                    File.WriteAllLines(Path.Combine(local, SettingsFile), [SavedDomain, BackgroundLevel.Value.ToString(), (AutoSave.IsChecked == true).ToString()]);
+                    SaveWindowSettings();
                 }
                 catch { }
             }
@@ -265,6 +287,7 @@ public partial class MainWindow : Window
         if (busy) return;
         var selected = Pilots.SelectedItems.Cast<Pilot>().DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToArray();
 #if UNIFIED
+        if (publicRoot != null && !ApplyHost()) return;
         sim = demo;
 #elif MEMBER
         if (host || sim) throw new InvalidOperationException("队员版仅支持加入房间");
@@ -415,6 +438,18 @@ public partial class MainWindow : Window
     }
     void RotateClick(object s, RoutedEventArgs e) { if (Confirm("旧邀请将失效。已在线队员重连需使用新邀请。")) { room?.Rotate(); CopyClick(s, e); } }
 #endif
+    bool repairs;
+    string Metric => repairs ? "RPS" : "DPS";
+    string AmountLabel => repairs ? "累计维修" : "累计伤害";
+    void MetricClick(object sender, RoutedEventArgs e)
+    {
+        repairs = sender == MiniMetric ? !repairs : sender == RepairTab;
+        fullMotion.Clear(); miniMotion.Clear();
+        Scroll.ScrollToTop(); MiniScroll.ScrollToTop();
+        SetPinned(pinMine);
+        if (last != null) Render(last);
+        e.Handled = true;
+    }
     void Sort(object s, RoutedEventArgs e) { sort = int.Parse((string)((Button)s).Tag); if (last != null) Render(last); Scroll.ScrollToTop(); }
     void FilterClick(object s, RoutedEventArgs e)
     {
@@ -436,6 +471,10 @@ public partial class MainWindow : Window
 #endif
         if (Hosting || clients.Count > 0)
         {
+            var ms = clients.Values.Select(c => c.CurrentLatency).DefaultIfEmpty(-1).Max();
+            MiniPing.Text = ms < 0 ? "— ms" : ms == 0 ? "<1 ms" : $"{ms} ms";
+            Ping.Text = "网络延迟  " + MiniPing.Text;
+            Ping.Foreground = MiniPing.Foreground = ms < 0 ? Dim : ms < 150 ? Brush("#7ADDC0") : ms < 350 ? Brush("#F8CB84") : Brush("#FFA199");
             var issue = clients.FirstOrDefault(p => p.Value.Status != "已连接");
             string connection = $"已连接 {clients.Values.Count(c => c.Connected)}/{clients.Count}";
             if (issue.Value != null) connection += $" · {issue.Key} · {issue.Value.Status}";
@@ -445,6 +484,7 @@ public partial class MainWindow : Window
 #elif LOCAL_HOST
             if (Hosting) connection = domain == "" ? "房主 · 本机测试" : "房主 · " + domain;
 #endif
+            if (tails.Any(t => t.WaitingForLog)) connection += " · 日志暂时不可读，重试中";
             var unknown = tails.Sum(t => t.Unknown);
             Status.Text = failure != "" ? failure : historyError != "" ? historyError :
                 connection + (simulate ? " · 模拟数据" : "") + (unknown > 0 ? $" · 未识别 {unknown} 条" : "");
@@ -466,6 +506,16 @@ public partial class MainWindow : Window
         if (b.State == Phase.Ready && last?.Round != b.Round) sort = 0;
         last = b;
         if (b.State == Phase.Ended) Archive(b);
+        // Keep last and the archive in the original dual-metric format.
+        if (repairs) b = b with { Rows = b.Rows.Select(x => x with { Total = x.Repairs, Recent = x.RecentRepairs }).ToArray() };
+        var tint = repairs ? Brush("#74E2C0") : Ice;
+        DamageTab.Background = repairs ? Band : Accent;
+        DamageTab.Foreground = repairs ? Dim : Ice;
+        RepairTab.Background = repairs ? Brush("#16423E") : Band;
+        RepairTab.Foreground = repairs ? tint : Dim;
+        FleetMetric.Text = $"舰队 {Metric} · 30 秒";
+        MiniMetricLabel.Text = $"舰队 {Metric} ⇄";
+        Total.Foreground = MiniTotal.Foreground = MiniMetricLabel.Foreground = tint;
         var sorted = b.Rows.OrderByDescending(x => sort == 0 ? x.Recent : x.Total).ThenBy(x => x.Name, StringComparer.Ordinal).ToArray();
         if (compact)
         {
@@ -475,7 +525,7 @@ public partial class MainWindow : Window
         Total.Text = b.Rows.Sum(x => x.Live).ToString("N0");
         var own = sorted.Where(x => mine.Contains(x.Name)).ToArray();
         Personal.Text = own.Sum(x => x.Live).ToString("N0");
-        PersonalLabel.Text = $"本机 DPS · {own.Length} 角色";
+        PersonalLabel.Text = $"本机 {Metric} · {own.Length} 角色";
         long damage = sorted.Sum(x => x.Total);
         Summary.Text = $"第 {b.Round} 场    累计 {damage:N0}    本机贡献 {(damage == 0 ? 0 : own.Sum(x => x.Total) / (double)damage):P1}";
         State.Foreground = b.State == Phase.Running ? Ice : Dim;
@@ -488,7 +538,7 @@ public partial class MainWindow : Window
         admin.Go.Content = b.State == Phase.Running ? "暂停" : b.State == Phase.Paused ? "继续" : "开始";
         admin.Go.IsEnabled = b.State != Phase.Ended; admin.Finish.IsEnabled = b.State is Phase.Running or Phase.Paused;
 #endif
-        Live.Content = sort == 0 ? "实时 ↓" : "实时"; Avg.Content = sort == 1 ? "平均 ↓" : "平均"; Sum.Content = sort == 2 ? "累计伤害 ↓" : "累计伤害";
+        Live.Content = sort == 0 ? "实时 ↓" : "实时"; Avg.Content = sort == 1 ? "平均 ↓" : "平均"; Sum.Content = sort == 2 ? AmountLabel + " ↓" : AmountLabel;
         var headers = new[] { Live, Avg, Sum };
         for (int j = 0; j < headers.Length; j++)
         {

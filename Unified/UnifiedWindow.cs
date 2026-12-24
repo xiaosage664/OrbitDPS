@@ -14,33 +14,120 @@ public partial class MainWindow
     RoomSession? owner;
     int servicePort = 18769;
     Uri? remote;
-    Uri Endpoint => remote ?? new Uri($"http://127.0.0.1:{servicePort}/");
-    string EditionName => remote != null ? "公网版" : demo ? "模拟" : "本机版";
+    string? publicRoot;
+    Func<Uri, Action<string>, Task<bool>> diagnose = RoomSession.Diagnose;
+    string DomainFile => Path.Combine(publicRoot!, $"server-domain-{Endpoints.Version}.txt");
+    Uri Endpoint => remote ?? (publicRoot == null ? new Uri($"http://127.0.0.1:{servicePort}/")
+        : throw new InvalidOperationException("请先填写服务器域名。"));
+    string EditionName => publicRoot != null ? "公网版" : demo ? "模拟" : "本机版";
 
-    void ConfigurePublic(string host)
+    static Uri ParseHost(string input)
     {
-        remote = Endpoints.Public(host);
-        local = Path.Combine(local, "Public", remote.Host);
+        var text = input.Trim();
+        if (text.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) text = text[8..];
+        if (text.EndsWith('/')) text = text[..^1];
+        if (text.Length == 0) throw new FormatException("请填写服务器域名。");
+        return Endpoints.Public(text);
+    }
+
+    bool ApplyHost(bool initial = false)
+    {
+        if (publicRoot == null) return true;
+        if (busy || Hosting || clients.Count != 0 || !actions.Check.IsEnabled) return false;
+        Uri target;
+        try { target = ParseHost(actions.Domain.Text); }
+        catch (FormatException ex)
+        {
+            actions.Service.Text = ex.Message;
+            actions.Domain.Focus();
+            return false;
+        }
+        bool changed = remote != target;
+        if (changed)
+        {
+            if (restoring != null) return false;
+            if (remote != null) SaveWindowSettings();
+            remote = target;
+            local = Path.Combine(publicRoot, target.Host);
+            agent = Token();
+            ids.Clear();
+            nextSync = 0;
+            Title = "Orbit · 公网版 · " + target.Host;
+            tray.Text = Title.Length > 62 ? Title[..61] + "…" : Title;
+            if (!initial)
+            {
+                compactSize = null;
+                compactPosition = null;
+                resumeCompact = false;
+                SetPinned(false);
+                LoadWindowSettings();
+            }
+        }
+        actions.Domain.Text = target.Host;
+        if (restoring == null) RefreshRecovery();
+        actions.Service.Text = initial ? "可直接修改域名，按回车保存。" : "已应用 · " + target.Host;
+        if (initial) return true;
+        try
+        {
+            Directory.CreateDirectory(publicRoot);
+            string temp = DomainFile + "." + Environment.ProcessId + ".tmp";
+            File.WriteAllText(temp, target.Host);
+            File.Move(temp, DomainFile, true);
+            actions.Service.Text = "已保存 · " + target.Host;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            actions.Service.Text = "仅本次生效，无法写入本机设置。";
+        }
+        return true;
+    }
+
+    void ConfigurePublic(string defaults)
+    {
+        publicRoot = Path.Combine(local, "Public");
+        local = Path.Combine(publicRoot, "_unconfigured");
         Edition.Text = "公网版";
-        Title = tray.Text = "Orbit · 公网版 · " + remote.Host;
-        actions.Service.Text = "公网 · " + remote.Host + " · HTTPS / WSS";
-        actions.Check.Visibility = Visibility.Visible;
+        Title = tray.Text = "Orbit · 公网版";
+        Height = Math.Min(670, SystemParameters.WorkArea.Height);
+        actions.ServerEditor.Visibility = Visibility.Visible;
+        string host = "";
+        try { host = File.ReadAllText(File.Exists(DomainFile) ? DomainFile : defaults); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        try { actions.Domain.Text = ParseHost(host).Host; }
+        catch (FormatException) { actions.Domain.Text = ""; }
+        ApplyHost(initial: true);
+        actions.Domain.TextChanged += (_, _) =>
+        {
+            actions.Report.Visibility = Visibility.Collapsed;
+            actions.Details.Text = "";
+            actions.Service.Text = "按回车保存，检查连接或入房时也会自动保存。";
+            actions.RestoreBar.Visibility = Visibility.Collapsed;
+            actions.Saved.Items.Clear();
+            Status.Text = "";
+        };
+        actions.Domain.KeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.Enter) return;
+            e.Handled = true;
+            ApplyHost();
+        };
+        actions.SaveHost.Click += (_, _) => ApplyHost();
         actions.Check.Click += async (_, _) =>
         {
-            if (busy) return;
-            actions.Check.IsEnabled = false;
+            if (!ApplyHost()) return;
+            actions.ServerEditor.IsEnabled = false;
             actions.Report.Visibility = Visibility.Visible;
-            Height = Math.Max(Height, Math.Min(718, SystemParameters.WorkArea.Height));
+            Height = Math.Max(Height, Math.Min(765, SystemParameters.WorkArea.Height));
             try
             {
-                bool ok = await RoomSession.Diagnose(Endpoint, text =>
+                bool ok = await diagnose(Endpoint, text =>
                 {
                     actions.Details.Text = text;
                     if (!busy && clients.Count == 0) Lobby.ScrollToEnd();
                 });
                 if (!busy && clients.Count == 0) Status.Text = ok ? "连接正常 · 可创建或加入房间" : "检查未通过 · 详见上方结果";
             }
-            finally { actions.Check.IsEnabled = true; }
+            finally { actions.ServerEditor.IsEnabled = true; }
         };
     }
     bool demo, commandBusy, closingRoom;
@@ -110,7 +197,7 @@ public partial class MainWindow
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         while (await timer.WaitForNextTickAsync(ct))
-            send(new(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Random.Shared.Next(350, 2400)));
+            send(new(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Random.Shared.Next(350, 2400)) { Repair = Random.Shared.Next(140, 1400) });
     }
 
     async Task<Uri> PrepareRoom(bool host)

@@ -6,7 +6,7 @@ if (Test-Path .sdk/dotnet.exe) {
     $env:DOTNET_ROOT = "$PSScriptRoot\.sdk"
     $env:Path = "$env:DOTNET_ROOT;$env:Path"
 }
-$d = 'out/v0.9.5/Linux'
+$d = 'out/v0.9.6/Linux'
 $cache = '.tmp/public94'
 New-Item -ItemType Directory -Force $cache,$d | Out-Null
 $archive = "$cache/caddy.tar.gz"
@@ -24,6 +24,6 @@ dotnet publish Central -c Release -r linux-x64 --self-contained -o "$d/server" -
 if ($LASTEXITCODE) { throw 'Linux publish failed' }
 Copy-Item Deploy/* $d -Force
 if (!(Test-Path "$d/server/libe_sqlite3.so")) { throw 'SQLite missing' }
-tar.exe -czf out/v0.9.5/Orbit-Server-v0.9.5-linux-x64.tar.gz -C $d server caddy LICENSE Caddyfile orbitdps.service orbitproxy.service install.sh update.sh README.md
+tar.exe -czf out/v0.9.6/Orbit-Server-v0.9.6-linux-x64.tar.gz -C $d server caddy LICENSE Caddyfile orbitdps.service orbitproxy.service install.sh update.sh README.md
 if ($LASTEXITCODE) { throw 'Linux archive failed' }
-Get-FileHash out/v0.9.5/Orbit-Server-v0.9.5-linux-x64.tar.gz
+Get-FileHash out/v0.9.6/Orbit-Server-v0.9.6-linux-x64.tar.gz

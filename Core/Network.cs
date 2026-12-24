@@ -45,7 +45,7 @@ public sealed class Server(Room room, bool probeOnly = false) : IAsyncDisposable
                 await Wire.Send(ws, [matched ? (byte)1 : (byte)0], ct);
                 return;
             }
-            if (h is { Key.Length: 48, Name.Length: > 0 and <= 48, Id.Length: 48 })
+            if (h is { WireVersion: 2, Key.Length: 48, Name.Length: > 0 and <= 48, Id.Length: 48 })
                 target = resolve(h.Key);
             async Task Reject()
             {
@@ -60,6 +60,7 @@ public sealed class Server(Room room, bool probeOnly = false) : IAsyncDisposable
             }
             if (p == null) { await Reject(); return; }
             Board? prev = null;
+            long received = 0, stamp = 0;
             while (!ct.IsCancellationRequested)
             {
                 if (target.Closed || p.Kicked) { await Wire.Send(ws, [0], ct); return; }
@@ -72,17 +73,21 @@ public sealed class Server(Room room, bool probeOnly = false) : IAsyncDisposable
                 // Never acknowledge a batch or a seat until the corresponding transaction is durable.
                 await committed.WaitAsync(ct);
                 byte[] delta = Frames.Pack(b, prev);
-                byte[] msg = new byte[delta.Length + 16];
+                byte[] msg = new byte[delta.Length + 24];
                 BitConverter.TryWriteBytes(msg.AsSpan(), ack);
                 BitConverter.TryWriteBytes(msg.AsSpan(8), Room.Utc());
-                delta.CopyTo(msg, 16);
+                BitConverter.TryWriteBytes(msg.AsSpan(16), stamp == 0 ? 0 : stamp + (Wire.Microseconds - received));
+                delta.CopyTo(msg, 24);
                 await Wire.Send(ws, msg, ct);
                 onSent(msg.Length);
                 prev = b;
-                var batch = JsonSerializer.Deserialize<Batch>(await Wire.Read(ws, ct, 16384))!;
+                var incoming = await Wire.Read(ws, ct, 24576);
+                received = Wire.Microseconds;
+                var batch = JsonSerializer.Deserialize<Batch>(incoming)!;
                 if (batch is not { Hits.Length: <= 180 }) return;
-                if (batch.Hits.Length > 0) target.Apply(p, gen, batch);
-                await Task.Delay(600, ct);
+                stamp = batch.Stamp;
+                if (batch.Hits.Length > 0) target.Apply(p, gen, batch with { Stamp = 0 });
+                await Task.Delay(b.State == Phase.Running ? 150 : 420, ct);
             }
         }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException or InvalidDataException or JsonException or NullReferenceException) { }

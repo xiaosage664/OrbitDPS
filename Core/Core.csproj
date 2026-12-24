@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><TargetFramework>$(FrameworkBase)</TargetFramework></PropertyGroup>
 <ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App"/></ItemGroup>
+<ItemGroup><EmbeddedResource Include="ShipNames.txt" LogicalName="Fleet.ShipNames.txt"/></ItemGroup>
 </Project>

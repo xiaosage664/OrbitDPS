@@ -105,8 +105,9 @@ static class MultiRoom
                 runs.Add(c.Run(Client.Address($"ws://127.0.0.1:{endpoint.Port}/fleet#{t.Invite}"), token ?? stop.Token));
                 return c;
             }
-            Assert((await api.GetStringAsync("/healthz")).Contains("0.9.5"), "standalone server health");
+            Assert((await api.GetStringAsync("/healthz")).Contains("0.9.6"), "standalone server health");
             Assert((await api.GetStringAsync("/")).Contains("创建房间"), "local control panel");
+            Assert((await api.GetStringAsync("/monitor")).Contains("实时监控"), "local monitor");
             if (memberPath != null)
             {
                 var ticket = await Post<Ticket>("rooms");
@@ -176,6 +177,12 @@ static class MultiRoom
             await Wait(() => all.All(c => c.Connected && c.View?.Rows.Length == 256), "2 x 256 WebSockets fully synchronized", 35);
             var extra = rooms.Select(t => Join(t, "Extra")).ToArray();
             await Wait(() => extra.All(c => c.Status.StartsWith("拒绝")), "257th pilot rejected in both rooms");
+            using (var monitor = System.Text.Json.JsonDocument.Parse(await api.GetStringAsync("/monitor/data")))
+            {
+                var points = monitor.RootElement.GetProperty("history");
+                Assert(points.GetArrayLength() > 0 && points[0].TryGetProperty("rss", out _)
+                    && !monitor.RootElement.ToString().Contains(a.Invite), "aggregate metrics only");
+            }
             await Do(a, "start");
             long baseline = (await Do(b, "start")).ServerBytes;
             var cpu = service.TotalProcessorTime;
@@ -185,7 +192,7 @@ static class MultiRoom
             {
                 var now = Room.Utc();
                 for (int f = 0; f < 2; f++)
-                    foreach (var c in fleets[f]) c.Add(new(now, 100 + f * 100));
+                    foreach (var c in fleets[f]) c.Add(new(now, 100 + f * 100) { Repair = (f + 1) * 30 });
                 await Task.Delay(Math.Max(1, tick * 1000 - (int)clock.ElapsedMilliseconds), stop.Token);
                 offline += all.Count(c => !c.Connected);
                 if (tick % 30 == 0 || tick == seconds)
@@ -197,8 +204,8 @@ static class MultiRoom
                     Console.WriteLine($"t={elapsed:F1}s bytes={bytes} payloadMbps={bytes*8/elapsed/1e6:F2} serverPeakMiB={service.PeakWorkingSet64/1048576} serverCores={(service.TotalProcessorTime-cpu).TotalSeconds/elapsed:F2} offlineSamples={offline}");
                 }
             }
-            await Wait(() => fleets[0].All(c => c.View?.Rows.Length == 256 && c.View.Rows.All(r => r.Total == seconds * 100L)) &&
-                fleets[1].All(c => c.View?.Rows.Length == 256 && c.View.Rows.All(r => r.Total == seconds * 200L)), "all 512 clients agree on every row in their own room");
+            await Wait(() => fleets[0].All(c => c.View?.Rows.Length == 256 && c.View.Rows.All(r => r.Total == seconds * 100L && r.Repairs == seconds * 30L)) &&
+                fleets[1].All(c => c.View?.Rows.Length == 256 && c.View.Rows.All(r => r.Total == seconds * 200L && r.Repairs == seconds * 60L)), "all 512 clients agree on every row in their own room");
             Assert(offline == 0, "no offline samples");
             Console.WriteLine($"PASS A={(await Do(a, "status")).Damage} B={(await Do(b, "status")).Damage}");
             await service.StandardInput.WriteLineAsync("stop");
@@ -212,6 +219,8 @@ static class MultiRoom
             Assert(restarted == ready, "same address reopened with persistent store");
             await Wait(() => all.All(c => c.Connected && c.View?.Rows.Count(r => r.Online) == 256),
                 "all 512 clients reconnected to their rooms", 40);
+            await Wait(() => fleets[0].All(c => c.View!.Rows.All(r => r.Repairs == seconds * 30L)) &&
+                fleets[1].All(c => c.View!.Rows.All(r => r.Repairs == seconds * 60L)), "repair totals restored on all clients");
             Assert((await Do(a, "status")).Damage == seconds * 25600L &&
                 (await Do(b, "status")).Damage == seconds * 51200L, "both fleet totals unchanged after restart");
         }

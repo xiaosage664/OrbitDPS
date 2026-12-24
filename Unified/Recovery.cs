@@ -59,6 +59,8 @@ public partial class MainWindow
     void RefreshRecovery()
     {
         actions.Saved.Items.Clear();
+        actions.RestoreBar.Visibility = Visibility.Collapsed;
+        if (publicRoot != null && (remote == null || actions.Domain.Text != remote.Host)) return;
         try
         {
             if (Directory.Exists(Folder))
@@ -83,7 +85,7 @@ public partial class MainWindow
     }
     async Task Recover()
     {
-        if (busy || actions.Saved.SelectedItem is not SavedRoom saved) return;
+        if (busy || !actions.Check.IsEnabled || actions.Saved.SelectedItem is not SavedRoom saved || saved.Origin != Endpoint.AbsoluteUri) return;
         if (!Reserve(saved.Id)) { RefreshRecovery(); return; }
         restoring = saved;
         try
@@ -138,9 +140,8 @@ public partial class MainWindow
                 var current = manage.Targets.SelectedItem;
                 manage.Targets.ItemsSource = names;
                 manage.Targets.SelectedItem = current;
-                if (manage.Targets.SelectedIndex < 0) manage.Targets.SelectedIndex = 0;
             }
-            manage.Transfer.IsEnabled = manage.RemovePilot.IsEnabled = names.Length > 0;
+            manage.Transfer.IsEnabled = manage.RemovePilot.IsEnabled = manage.Targets.SelectedItem != null;
         }
         if (syncing || Environment.TickCount64 < nextSync || !clients.Values.Any(c => c.Connected)) return;
         var session = owner;
@@ -150,7 +151,8 @@ public partial class MainWindow
         try
         {
             if (session != null) await session.Control("status");
-            else if (await RoomSession.Claim(Endpoint, agent) is { } ticket && source == cts && !busy && !Hosting)
+            else if (await RoomSession.Claim(Endpoint, agent) is { } ticket && source == cts
+                && source is { IsCancellationRequested: false } && clients.Count > 0 && !busy && !Hosting)
             {
                 owner = ticket;
                 UpdateRole();
@@ -158,13 +160,13 @@ public partial class MainWindow
                 Notify("已接任房主。");
             }
         }
-        catch (RoomSession.Revoked) when (session != null && session == owner)
+        catch (RoomSession.Revoked) when (session != null && session == owner && !busy && !commandBusy)
         {
             Forget();
             UpdateRole();
             Notify("房主权限已失效。");
         }
-        catch (InvalidOperationException ex) { if (session == owner && !commandBusy) Notify(ex.Message); }
+        catch (InvalidOperationException ex) { if (source == cts && session == owner && !commandBusy && !busy && clients.Count > 0) Notify(ex.Message); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
         { Notify("无法保存恢复凭证，请勿暂离。"); manage.Detach.IsEnabled = false; }
         finally { syncing = false; }

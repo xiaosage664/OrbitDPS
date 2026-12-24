@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Fleet;
 
-public record Score(string Name, long Damage, bool Mine);
+public record Score(string Name, long Damage, bool Mine, long Repairs = 0);
 public record Battle(DateTimeOffset Saved, int Round, long Seconds, bool Finished, Score[] Scores)
 {
     public string Label => $"{Saved.LocalDateTime:MM-dd HH:mm}   第 {Round} 场   {(Finished ? "结束" : "快照")}";
@@ -16,8 +16,8 @@ public sealed class BattleHistory(string folder)
     public void Save(Board board, ISet<string> mine)
     {
         if (board.State == Phase.Ready || board.Rows.Length == 0 ||
-            board.Seconds == 0 && board.Rows.All(r => r.Total == 0)) return;
-        var scores = board.Rows.Select(x => new Score(x.Name, x.Total, mine.Contains(x.Name)))
+            board.Seconds == 0 && board.Rows.All(r => r.Total == 0 && r.Repairs == 0)) return;
+        var scores = board.Rows.Select(x => new Score(x.Name, x.Total, mine.Contains(x.Name), x.Repairs))
             .OrderByDescending(x => x.Damage).ThenBy(x => x.Name, StringComparer.Ordinal).ToArray();
         bool finished = board.State == Phase.Ended;
         if (previous?.Round == board.Round && previous.Seconds == board.Seconds &&
@@ -43,7 +43,7 @@ public sealed class BattleHistory(string folder)
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { continue; }
             if (battle?.Scores is { Length: > 0 and <= 256 } && battle.Seconds >= 0 &&
-                battle.Scores.All(s => s?.Name != null && s.Damage >= 0 && s.Damage <= long.MaxValue / 256))
+                battle.Scores.All(s => s?.Name != null && s.Repairs >= 0 && s.Repairs <= long.MaxValue / 256 && s.Damage >= 0 && s.Damage <= long.MaxValue / 256))
                 yield return battle;
         }
     }

@@ -37,7 +37,7 @@ public partial class MainWindow
         {
             Content = root, Background = Brush("#101722"), Foreground = Light, FontSize = 14,
             Title = "Orbit · 本机战绩", Width = 570, Height = 520, MinHeight = 330, MinWidth = 516,
-            Topmost = true, WindowStartupLocation = WindowStartupLocation.CenterOwner
+            Topmost = this.Topmost, WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         void Top(FrameworkElement element)
         {
@@ -54,13 +54,20 @@ public partial class MainWindow
         Top(note);
         var list = new StackPanel();
         root.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        select.SelectionChanged += (_, _) =>
+        var mode = new ComboBox { ItemsSource = new[] { "伤害  DPS", "维修  RPS" }, SelectedIndex = repairs ? 1 : 0, Padding = new Thickness(8) };
+        Top(mode);
+        select.SelectionChanged += (_, _) => ShowScores();
+        mode.SelectionChanged += (_, _) => ShowScores();
+        void ShowScores()
         {
             if (select.SelectedItem is not Battle b) return;
+            bool heal = mode.SelectedIndex == 1;
+            string metric = heal ? "维修" : "伤害";
+            if (heal) b = b with { Scores = b.Scores.Select(x => x with { Damage = x.Repairs }).OrderByDescending(x => x.Damage).ToArray() };
             var sum = b.Scores.Sum(x => x.Damage);
             var localDamage = b.Scores.Where(x => x.Mine).Sum(x => x.Damage);
-            stats.Text = $"{b.Seconds / 60:D2}:{b.Seconds % 60:D2}    舰队伤害 {sum:N0}    本机 {localDamage:N0}";
-            note.Text = b.Finished ? "按累计伤害排名 · 绿色为本机角色" : "未收到最终结算 · 以下为本机最后可见数据";
+            stats.Text = $"{b.Seconds / 60:D2}:{b.Seconds % 60:D2}    舰队{metric} {sum:N0}    本机 {localDamage:N0}";
+            note.Text = b.Finished ? $"按累计{metric}排名 · 高亮为本机角色" : "未收到最终结算 · 以下为本机最后可见数据";
             list.Children.Clear();
             for (int i = -1; i < b.Scores.Length; i++)
             {
@@ -76,12 +83,12 @@ public partial class MainWindow
                 }
                 Cell(score == null ? "#" : (i + 1).ToString(), 44, false);
                 Cell(score == null ? "占比" : (sum == 0 ? 0 : score.Damage / (double)sum).ToString("P1"), 86, true);
-                Cell(score == null ? "累计伤害" : score.Damage.ToString("N0"), 115, true);
-                Cell(score == null ? "平均 DPS" : b.Seconds > 0 ? (score.Damage / (double)b.Seconds).ToString("N0") : "—", 100, true);
+                Cell(score == null ? "累计" + metric : score.Damage.ToString("N0"), 115, true);
+                Cell(score == null ? (heal ? "平均 RPS" : "平均 DPS") : b.Seconds > 0 ? (score.Damage / (double)b.Seconds).ToString("N0") : "—", 100, true);
                 Cell(score?.Name ?? "角色", double.NaN, false);
                 list.Children.Add(line);
             }
-        };
+        }
         select.SelectedIndex = 0;
         return window;
     }

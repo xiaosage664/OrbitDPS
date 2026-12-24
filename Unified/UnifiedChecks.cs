@@ -57,6 +57,15 @@ public partial class MainWindow
                     w.servicePort = port;
                     w.local = folder.CreateSubdirectory(Guid.NewGuid().ToString("N")).FullName;
                 }
+                Check(!a.Topmost && a.WindowPin.Content.ToString() == "置顶", "window starts unpinned");
+                Click(a.WindowPin);
+                Check(a.Topmost, "manual window pin");
+                Click(a.WindowPin);
+                Check(!a.Topmost, "manual window unpin");
+                a.clients["offline"] = new Client("offline", Token()) { View = new Board(1, Phase.Ready, 0, [], 900) };
+                a.clients["live"] = new Client("live", Token()) { Connected = true, View = new Board(2, Phase.Running, 1, [], 2) };
+                Check(a.CurrentView()?.Round == 2, "offline pre-restart frame cannot mask live board");
+                a.clients.Clear();
                 string[] names = ["Nova", "Vega", "Nova", "Orion", "Orion"];
                 MainWindow[] players = [a, a, b, guest, peer];
                 string FileFor(int i) => Path.Combine(players[i].local, $"20261223_{i}.txt");
@@ -72,18 +81,66 @@ public partial class MainWindow
                     players[i].Pilots.Items.Add(pilot);
                     players[i].Pilots.SelectedItems.Add(pilot);
                 }
-                var remoteWindow = new MainWindow();
+                var testRoot = Path.Combine(folder.FullName, "public-test");
+                var defaults = Path.Combine(folder.FullName, "server.txt");
+                var remoteWindow = new MainWindow { local = testRoot };
                 try
                 {
-                    remoteWindow.ConfigurePublic("orbit.internal");
+                    remoteWindow.ConfigurePublic(defaults);
+                    var editor = remoteWindow.actions;
+                    Check(!remoteWindow.ApplyHost() && remoteWindow.remote == null, "missing domain blocks public connection");
+                    editor.Domain.Text = " https://ORBIT.INTERNAL/ ";
+                    Click(editor.SaveHost);
+                    Check(editor.Domain.Text == "orbit.internal" && File.ReadAllText(remoteWindow.DomainFile) == "orbit.internal",
+                        "manual HTTPS domain normalized and saved");
+                    var original = remoteWindow.local;
+                    var firstAgent = remoteWindow.agent;
+                    foreach (var bad in new[] { "", "http://orbit.internal", "orbit.internal/path", "127.0.0.1", "orbit.internal:443", "https://user@orbit.internal" })
+                    {
+                        editor.Domain.Text = bad;
+                        Check(!remoteWindow.ApplyHost() && remoteWindow.local == original && File.ReadAllText(remoteWindow.DomainFile) == "orbit.internal",
+                            "invalid domain rejected " + bad);
+                    }
+                    remoteWindow.AutoSave.IsChecked = false;
+                    remoteWindow.BackgroundLevel.Value = 0.6;
+                    editor.Domain.Text = "rooms.example.org";
+                    Click(editor.SaveHost);
+                    Check(remoteWindow.local == Path.Combine(testRoot, "Public", "rooms.example.org") && firstAgent != remoteWindow.agent,
+                        "domain switch isolates identity and recovery folder");
+                    File.WriteAllText(defaults, "default.example.org");
+                    var fresh = new MainWindow { local = Path.Combine(folder.FullName, "first-run") };
+                    try
+                    {
+                        fresh.ConfigurePublic(defaults);
+                        Check(fresh.actions.Domain.Text == "default.example.org" && !File.Exists(fresh.DomainFile),
+                            "bundled domain prefilled on first launch");
+                        fresh.actions.Domain.Text = "other.example.org";
+                        await fresh.Enter(true);
+                        Check(File.ReadAllText(fresh.DomainFile) == "other.example.org" && fresh.clients.Count == 0,
+                            "create applies edited domain before pilot validation");
+                    }
+                    finally { fresh.timer.Stop(); fresh.tray.Dispose(); }
+                    var again = new MainWindow { local = testRoot };
+                    try
+                    {
+                        again.ConfigurePublic(defaults);
+                        Check(again.Endpoint.Host == "rooms.example.org", "saved domain restored before bundled default");
+                    }
+                    finally { again.timer.Stop(); again.tray.Dispose(); }
+                    editor.Domain.Text = "orbit.internal";
+                    Click(editor.SaveHost);
+                    Check(remoteWindow.AutoSave.IsChecked == false && remoteWindow.BackgroundLevel.Value == 0.6,
+                        "switching domains retains unsaved display and privacy settings");
                     remoteWindow.Save(output + "-public.png");
-                    remoteWindow.remote = new Uri($"https://127.0.0.1:{port}/");
-                    remoteWindow.actions.Service.Text = "本机故障模拟 · TLS";
+                    remoteWindow.diagnose = (target, reportText) =>
+                    {
+                        Check(target.Host == "orbit.internal", "diagnostics targets edited domain");
+                        return RoomSession.Diagnose(new Uri($"https://127.0.0.1:{port}/"), reportText);
+                    };
                     Click(remoteWindow.actions.Check);
                     await Until(() => remoteWindow.actions.Check.IsEnabled && remoteWindow.actions.Details.Text.Contains("×  TLS"),
                         "diagnostics button displays TLS failure on a plaintext loopback service");
                     remoteWindow.Save(output + "-diagnostic.png");
-                    remoteWindow.remote = Endpoints.Public("orbit.internal");
                     Check(remoteWindow.Edition.Text == "公网版" && remoteWindow.Endpoint.AbsoluteUri == "https://orbit.internal/"
                         && remoteWindow.actions.Check.Visibility == Visibility.Visible, "dedicated public lobby and pinned HTTPS endpoint");
                 }
@@ -189,6 +246,15 @@ public partial class MainWindow
                 await peer.Enter(false);
                 await guest.Command("start");
                 await Until(() => peer.last?.Rows.Length == 2 && peer.last.Rows.All(r => r.Total > 0), "former guest creates a room, demo pilots score without EVE");
+                await Until(() => guest.last?.Rows.All(r => r.Repairs > 0) == true && guest.clients.Values.All(c => c.CurrentLatency >= 0), "repair and latency visible");
+                Click(guest.RepairTab);
+                Check(guest.repairs && guest.Sum.Content.ToString()!.Contains("维修") && guest.Total.Text == guest.last!.Rows.Sum(r => r.RecentRepairs / 30d).ToString("N0"), "main RPS");
+                guest.Save(output + "-repair.png");
+                guest.SetCompact(true);
+                guest.Save(output + "-repair-mini.png");
+                Click(guest.MiniMetric);
+                Check(!guest.repairs && guest.MiniMetricLabel.Text.Contains("DPS"), "compact return DPS");
+                guest.SetCompact(false);
                 await guest.Clear();
                 await Until(() => peer.Panel.Visibility != Visibility.Visible && !peer.busy, "demo clean shutdown");
             }
@@ -199,7 +265,12 @@ public partial class MainWindow
                 if (service is { HasExited: false }) { service.Kill(); await service.WaitForExitAsync(); }
                 service?.Dispose();
                 File.WriteAllLines(output + "-unified.txt", report);
-                folder.Delete(true);
+                // Windows may release the temporary SQLite lock slightly after process exit.
+                for (int attempt = 0; folder.Exists; attempt++)
+                {
+                    try { folder.Delete(true); break; }
+                    catch (IOException) when (attempt < 12) { await Task.Delay(150); folder.Refresh(); }
+                }
                 app.Shutdown();
             }
         };

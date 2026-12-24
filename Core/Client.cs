@@ -4,22 +4,28 @@ using System.Collections.Concurrent;
 
 namespace Fleet;
 
-record Hello(string Key, string Name, string Id, string? Agent = null);
+record Hello(string Key, string Name, string Id, string? Agent = null, int WireVersion = 0);
 static class Wire
 {
+    public static long Microseconds => System.Diagnostics.Stopwatch.GetElapsedTime(0).Ticks / 10;
     public static async Task<byte[]> Read(WebSocket ws, CancellationToken ct, int limit = 32768)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(12000);
-        byte[] data = new byte[limit]; int n = 0;
-        while (n < limit)
+        var data = System.Buffers.ArrayPool<byte>.Shared.Rent(limit);
+        try
         {
-            var r = await ws.ReceiveAsync(data.AsMemory(n), timeout.Token);
-            if (r.MessageType != WebSocketMessageType.Binary) throw new InvalidDataException();
-            n += r.Count;
-            if (r.EndOfMessage) return data[..n];
+            int n = 0;
+            while (n < limit)
+            {
+                var r = await ws.ReceiveAsync(data.AsMemory(n, limit - n), timeout.Token);
+                if (r.MessageType != WebSocketMessageType.Binary) throw new InvalidDataException();
+                n += r.Count;
+                if (r.EndOfMessage) return data[..n];
+            }
+            throw new InvalidDataException();
         }
-        throw new InvalidDataException();
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(data, clearArray: limit == 1024); }
     }
     public static Task Send(WebSocket ws, byte[] data, CancellationToken ct) =>
         ws.SendAsync(new ArraySegment<byte>(data), WebSocketMessageType.Binary, true, ct);
@@ -32,6 +38,9 @@ public sealed class Client(string name, string id)
     public volatile string Status = "连接中";
     public volatile bool Connected, Lost;
     public long Skew;
+    public volatile int LatencyMs = -1;
+    long measured;
+    public int CurrentLatency => Connected && Environment.TickCount64 - Interlocked.Read(ref measured) < 4000 ? LatencyMs : -1;
     public void Add(Hit hit)
     {
         if (queue.Count < 32000) queue.Enqueue(hit); else Lost = true;
@@ -63,15 +72,24 @@ public sealed class Client(string name, string id)
                 using var connect = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 connect.CancelAfter(u.IsLoopback ? 2500 : 10000);
                 await ws.ConnectAsync(new Uri(u.GetLeftPart(UriPartial.Path)), connect.Token);
-                await Wire.Send(ws, JsonSerializer.SerializeToUtf8Bytes(new Hello(u.Fragment[1..], name, id, Agent)), ct);
+                await Wire.Send(ws, JsonSerializer.SerializeToUtf8Bytes(new Hello(u.Fragment[1..], name, id, Agent, 2)), ct);
                 Board? prev = null;
                 while (!ct.IsCancellationRequested)
                 {
                     var data = await Wire.Read(ws, ct, 65536);
                     if (data.Length == 1) { Rejected = true; Status = "拒绝加入 · 检查邀请、重名或人数"; return; }
+                    if (data.Length < 24) throw new InvalidDataException();
+                    long echo = BitConverter.ToInt64(data, 16);
+                    // Server adds its own processing/wait time to our monotonic send stamp.
+                    long sample = Wire.Microseconds - echo;
+                    if (echo > 0 && sample >= 0 && sample < 12000000)
+                    {
+                        LatencyMs = (int)(sample / 1000);
+                        Interlocked.Exchange(ref measured, Environment.TickCount64);
+                    }
                     long ack = BitConverter.ToInt64(data), serverTime = BitConverter.ToInt64(data, 8);
                     Skew = serverTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                    prev = Frames.Unpack(data[16..], prev);
+                    prev = Frames.Unpack(data[24..], prev);
                     if (View?.Round != prev.Round || ack < seq - 1)
                     {
                         if (View != null) Lost = false;
@@ -79,18 +97,19 @@ public sealed class Client(string name, string id)
                     }
                     if (pending != null && ack >= pending.Seq) pending = null;
                     seq = Math.Max(ack, seq);
-                    Connected = true; View = prev;
+                    View = prev; Connected = true;
                     Status = Lost ? "缓冲已满 · 数据不全" : Math.Abs(Skew) > 3 ? "请校准系统时间" : "已连接";
                     if (pending == null && !queue.IsEmpty)
                     {
                         var hits = new List<Hit>();
                         while (hits.Count < 180 && queue.TryDequeue(out var hit)) hits.Add(hit);
-                        pending = new(prev.Round, ++seq, hits.GroupBy(x => x.Time).Select(g => new Hit(g.Key, (int)Math.Min(int.MaxValue, g.Sum(x => (long)x.Damage)))).ToArray());
+                        pending = new(prev.Round, ++seq, hits.GroupBy(x => x.Time).Select(g => new Hit(g.Key, (int)Math.Min(int.MaxValue, g.Sum(x => (long)x.Damage)))
+                            { Repair = (int)Math.Min(int.MaxValue, g.Sum(x => (long)x.Repair)) }).ToArray());
                     }
-                    await Wire.Send(ws, JsonSerializer.SerializeToUtf8Bytes(pending ?? new(prev.Round, seq, [])), ct);
+                    await Wire.Send(ws, JsonSerializer.SerializeToUtf8Bytes((pending ?? new(prev.Round, seq, [])) with { Stamp = Wire.Microseconds }), ct);
                 }
             }
-            catch (Exception e) when (e is WebSocketException or IOException or InvalidDataException or OperationCanceledException or HttpRequestException or ArgumentException or IndexOutOfRangeException)
+            catch (Exception e) when (e is WebSocketException or IOException or InvalidDataException or OperationCanceledException or HttpRequestException or ArgumentException or FormatException or IndexOutOfRangeException)
             {
 #if UNIFIED
                 Status = (int)ws.HttpStatusCode switch
@@ -104,7 +123,7 @@ public sealed class Client(string name, string id)
                 Status = "连接中断 · 正在重连";
 #endif
             }
-            finally { Connected = false; }
+            finally { Connected = false; LatencyMs = -1; }
             if (!ct.IsCancellationRequested) await Task.Delay(1500, CancellationToken.None);
         }
     }

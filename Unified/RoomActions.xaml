@@ -13,10 +13,27 @@
    <Button DockPanel.Dock="Right" Content="恢复房间" x:Name="Recover" Padding="14,5"/>
    <ComboBox Style="{DynamicResource RoomPicker}" x:Name="Saved" Margin="0,0,8,0" VerticalContentAlignment="Center"/>
   </DockPanel>
-  <DockPanel>
-  <Button x:Name="Check" DockPanel.Dock="Right" Content="检查连接" Margin="0,10,0,0" Visibility="Collapsed"/>
-  <TextBlock x:Name="Service" Foreground="#91C6FF" Text="仅限本机  ·  服务重启后，未过期的房间会自动恢复" Margin="0,16,0,0" FontSize="12"/>
-  </DockPanel>
+  <StackPanel x:Name="ServerEditor" Visibility="Collapsed" Margin="0,15,0,0">
+   <Border Height="1" Background="#263449" Margin="0,0,0,12"/>
+   <DockPanel Margin="0,0,0,6">
+    <TextBlock DockPanel.Dock="Right" Text="HTTPS / WSS" Foreground="#91C6FF" FontSize="11" VerticalAlignment="Center"/>
+    <TextBlock Text="服务器域名" Foreground="#EDF4FF" FontWeight="SemiBold" FontSize="14"/>
+   </DockPanel>
+   <DockPanel>
+    <Button x:Name="Check" DockPanel.Dock="Right" Content="检查连接" Padding="12,7"/>
+    <Button x:Name="SaveHost" DockPanel.Dock="Right" Content="保存" Padding="14,7" Foreground="#91C6FF"/>
+    <Grid Margin="0,2,5,2">
+     <TextBox x:Name="Domain" ToolTip="填写可信的服务器域名，例如 rooms.example.com" AutomationProperties.Name="服务器域名"/>
+     <TextBlock Text="例如 rooms.example.com" VerticalAlignment="Center" Margin="11,0" Foreground="#93A9C5" IsHitTestVisible="False">
+      <TextBlock.Style><Style TargetType="TextBlock">
+       <Setter Property="Visibility" Value="Collapsed"/>
+       <Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=Domain}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+      </Style></TextBlock.Style>
+     </TextBlock>
+    </Grid>
+   </DockPanel>
+  </StackPanel>
+  <TextBlock x:Name="Service" Foreground="#91C6FF" Text="仅限本机  ·  服务重启后，未过期的房间会自动恢复" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap"/>
   <Border x:Name="Report" Visibility="Collapsed" Background="#19283B" CornerRadius="7" Margin="0,8,0,0" Padding="12,8">
    <TextBlock x:Name="Details" Foreground="#CCE5FF" TextWrapping="Wrap" LineHeight="21" FontSize="13"/>
   </Border>

@@ -5,7 +5,7 @@ namespace Fleet;
 public sealed partial class Room
 {
     public record Seat(string Name, string Id, string? Agent, bool Kicked, long Total, long Ack,
-        Dictionary<long,long> Received, Dictionary<long,long> Recent);
+        Dictionary<long,long> Received, Dictionary<long,long> Recent, long Repairs = 0, Dictionary<long,long>? RecentRepairs = null);
     public record Span(long Start, long Stop);
     public record State(string Invite, int Round, Phase Phase, long Start, long Elapsed,
         Span[] Spans, Seat[] Seats);
@@ -39,7 +39,8 @@ public sealed partial class Room
                     spans.Select(s => new Span(s.start, s.stop)).ToArray(),
                     members.Select(p => new Seat(p.Name, p.Id, p.Agent, p.Kicked, p.Total, p.Ack,
                         p.Received.Where(x => x.Key >= t - 300).ToDictionary(),
-                        p.Recent.Where(x => x.Key > t - 30).ToDictionary())).ToArray());
+                        p.Recent.Where(x => x.Key > t - 30).ToDictionary(), p.Repairs,
+                        p.RecentRepairs.Where(x => x.Key > t - 30).ToDictionary())).ToArray());
                 frames = 0;
             }
             var frame = new Frame(members.Any(x => x.Online) ? null : emptySince, version,
@@ -69,9 +70,10 @@ public sealed partial class Room
             foreach (var s in state.Seats)
             {
                 var p = new Member(s.Name, s.Id) { Agent = s.Agent, Kicked = s.Kicked,
-                    Total = s.Total, Ack = s.Ack, Generation = 1 };
+                    Total = s.Total, Repairs = s.Repairs, Ack = s.Ack, Generation = 1 };
                 foreach (var x in s.Received) p.Received.Add(x.Key, x.Value);
                 foreach (var x in s.Recent) p.Recent.Add(x.Key, x.Value);
+                if (s.RecentRepairs != null) foreach (var x in s.RecentRepairs) p.RecentRepairs.Add(x.Key, x.Value);
                 members.Add(p);
             }
             full = false;

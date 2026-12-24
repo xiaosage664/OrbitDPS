@@ -3,13 +3,45 @@ using System.Text;
 using System.Text.RegularExpressions;
 namespace Fleet;
 
-public record Hit(long Time, int Damage);
+public record Hit(long Time, int Damage) { public int Repair { get; init; } }
 public static class Log
 {
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "EVE", "logs", "Gamelogs");
     static readonly Regex Tags = new("<[^>]*>", RegexOptions.Compiled);
     static readonly Regex Amount = new(@"^([\d,]+)\s+(?:to|对|對)\s+.+?\s+-\s+.+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    public static Hit? Parse(string line, out bool unknown)
+    // CCP SDE 3857798: published category 6 hulls, English and Simplified Chinese.
+    static readonly Lazy<HashSet<string>> Ships = new(() =>
+    {
+        using var rd = new StreamReader(typeof(Log).Assembly.GetManifestResourceStream("Fleet.ShipNames.txt")!);
+        return rd.ReadToEnd().Split(['\r','\n'], StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    });
+    static readonly Regex RepairTo = new(
+        @"^([\d,]+)\s*(?:远程(?:护盾回充增量|装甲维修量|结构维修量)至|remote (?:shield (?:boosted|boost)|(?:armor|hull|structure) repaired) to\s+)(.+)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    static bool ShipTarget(string text, string? listener)
+    {
+        // Only the target's hull field counts. Never match a ship name in pilot, corp or module text.
+        int module = text.LastIndexOf(" - ", StringComparison.Ordinal);
+        if (module < 1) return false;
+        string target = text[..module].Trim();
+        int sep = target.LastIndexOf(" - ", StringComparison.Ordinal);
+        string pilot, hull;
+        if (sep > 0)
+        {
+            pilot = target[..sep];
+            hull = target[(sep+3)..].Split('[')[0].Trim().TrimEnd('*').Trim();
+        }
+        else
+        {
+            var m = Regex.Match(target, @"^(.+?)\s*\(([^()]+)\)\s*(?:\[[^\]]*\]\s*)*$");
+            if (!m.Success) return false;
+            pilot = m.Groups[1].Value;
+            hull = m.Groups[2].Value.Trim();
+        }
+        return !string.Equals(pilot.Split('[')[0].Trim(), listener, StringComparison.OrdinalIgnoreCase)
+            && Ships.Value.Contains(hull);
+    }
+    public static Hit? Parse(string line, out bool unknown, string? listener = null)
     {
         unknown = false;
         if (line.Length < 30 || !line.StartsWith("[ ")) return null;
@@ -17,6 +49,16 @@ public static class Log
         if (i != 24) return null;
         var raw = line[(i + 8)..].TrimStart();
         var plain = Tags.Replace(raw, "").Trim();
+        var repair = RepairTo.Match(plain);
+        if (repair.Success)
+        {
+            if (!ShipTarget(repair.Groups[2].Value, listener)) return null;
+            if (int.TryParse(repair.Groups[1].Value.Replace(",", ""), out int hp) && hp > 0 &&
+                DateTimeOffset.TryParseExact(line.AsSpan(2, 19), "yyyy.MM.dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var when))
+                return new(when.ToUnixTimeSeconds(), 0) { Repair = hp };
+            unknown = true;
+            return null;
+        }
         bool cyan = raw.StartsWith("<color=0xff00ffff>", StringComparison.OrdinalIgnoreCase);
         var m = Amount.Match(plain);
         if (!m.Success || (raw.StartsWith("<color=", StringComparison.OrdinalIgnoreCase) && !cyan))
@@ -45,7 +87,7 @@ public static class Log
         foreach (var f in new DirectoryInfo(dir).GetFiles("*.txt").OrderByDescending(x => x.LastWriteTimeUtc).Take(120))
         {
             string n;
-            try { n = Name(f.FullName); } catch (IOException) { continue; }
+            try { n = Name(f.FullName); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
             if (n != "" && seen.Add(n)) yield return (n, f.FullName);
         }
     }
@@ -84,6 +126,7 @@ public sealed class Tail(string file, string name, LogRotation? shared = null)
 {
     readonly LogRotation rotation = shared ?? new();
     public int Unknown { get; private set; }
+    public volatile bool WaitingForLog;
     public string FileName => file;
     public async Task Run(Action<Hit> send, CancellationToken token)
     {
@@ -93,29 +136,41 @@ public sealed class Tail(string file, string name, LogRotation? shared = null)
         int poll = 0;
         while (!token.IsCancellationRequested)
         {
-            if (poll++ % 10 == 9)
+            try
             {
-                var other = rotation.Latest(dir, file, name, started);
-                if (other != null) { file = other.FullName; started = other.CreationTimeUtc; offset = 0; }
-            }
-            using (var fs = Log.Open(file))
-            {
-                if (fs.Length < offset) offset = 0;
-                fs.Position = offset;
-                byte[] data = new byte[Math.Min(262144, fs.Length - offset)];
-                int size = fs.Read(data), start = 0;
-                for (int j = 0; j < size; j++)
+                if (poll++ % 10 == 9)
                 {
-                    if (data[j] != 10) continue;
-                    var hit = Log.Parse(Encoding.UTF8.GetString(data, start, j - start), out bool bad);
-                    if (hit != null) send(hit);
-                    if (bad) Unknown++;
-                    start = j + 1;
+                    var other = rotation.Latest(dir, file, name, started);
+                    if (other != null) { file = other.FullName; started = other.CreationTimeUtc; offset = 0; }
                 }
-                offset += start;
-                if (start == 0 && size == 262144) { offset += size; Unknown++; }
+                using (var fs = Log.Open(file))
+                {
+                    if (fs.Length < offset) offset = 0;
+                    fs.Position = offset;
+                    byte[] data = new byte[Math.Min(262144, fs.Length - offset)];
+                    int size = fs.Read(data), start = 0;
+                    for (int j = 0; j < size; j++)
+                    {
+                        if (data[j] != 10) continue;
+                        var hit = Log.Parse(Encoding.UTF8.GetString(data, start, j - start), out bool bad, name);
+                        if (hit != null) send(hit);
+                        if (bad) Unknown++;
+                        start = j + 1;
+                    }
+                    offset += start;
+                    if (start == 0 && size == 262144) { offset += size; Unknown++; }
+                }
+                WaitingForLog = false;
             }
-            await Task.Delay(150, token).ConfigureAwait(false);
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Keep the last complete line offset through transient locks and log rotation.
+                WaitingForLog = true;
+                poll = 9;
+                await Task.Delay(500, token).ConfigureAwait(false);
+                continue;
+            }
+            await Task.Delay(85, token).ConfigureAwait(false);
         }
     }
 }

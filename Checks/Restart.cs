@@ -6,7 +6,7 @@ using Fleet;
 static class Restart
 {
     record Ticket(string Id, string Owner, string Invite);
-    record Status(string State, int Round, int Online, long Damage, string Invite, long Seconds);
+    record Status(string State, int Round, int Online, long Damage, long Repairs, string Invite, long Seconds);
 
     static void Check(bool ok, string text)
     {
@@ -23,7 +23,7 @@ static class Restart
         var member = r.Join(r.Invite, "Test", id)!;
         r.Control("start");
         var snapshot = r.Capture(out _);
-        var batch = new Batch(1, 1, [new(now, 750)]);
+        var batch = new Batch(1, 1, [new(now, 750) { Repair = 280 }]);
         r.Apply(member, member.Generation, batch);
         var delta = r.Capture(out _);
         now += 400;
@@ -32,7 +32,7 @@ static class Restart
         copy.Replay(delta, 1000);
         member = copy.Join(r.Invite, "Test", id)!;
         copy.Apply(member, member.Generation, batch);
-        Check(member.Total == 750 && member.Ack == 1 && copy.Snapshot().Rows[0].Recent == 0, "aged replay preserves totals, rejects duplicate sequence and expires live DPS");
+        Check(member.Total == 750 && member.Repairs == 280 && member.Ack == 1 && copy.Snapshot().Rows[0].Recent == 0, "aged replay preserves totals, rejects duplicate sequence and expires live DPS");
 
         var directory = Directory.CreateTempSubdirectory("OrbitRestart-");
         Process? service = null;
@@ -98,7 +98,7 @@ static class Restart
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             var c = new Client("Persisted Pilot", Room.Key());
             var run = c.Run(Client.Address($"ws://127.0.0.1:{endpoint.Port}/fleet#{invite}"), stop.Token);
-            c.Add(new(Room.Utc(), 98765));
+            c.Add(new(Room.Utc(), 98765) { Repair = 345 });
             for (int i = 0; i < 80 && c.View?.Rows[0].Total != 98765; i++) await Task.Delay(100);
             Check(c.View?.Rows[0].Total == 98765, "score acknowledged before clean shutdown");
             await Stop();
@@ -110,14 +110,14 @@ static class Restart
             await Boot();
             var x = await Command(a, "status");
             var y = await Command(b, "status");
-            Check(x is { State: "Running", Damage: 98765, Online: 0 } && x.Invite == invite && invite != a.Invite,
+            Check(x is { State: "Running", Damage: 98765, Repairs: 345, Online: 0 } && x.Invite == invite && invite != a.Invite,
                 "clean restart restores scores and rotated invitation without ghost connections");
             Check(y is { State: "Ended", Round: 2, Damage: 0 }, "ended round preserved independently");
             await Command(closed, "status", 403);
             await Command(a, "reset");
             await Stop();
             await Boot();
-            Check((await Command(a, "status")) is { Round: 2, Damage: 0, State: "Ready" }, "no resurrection of closed room or pre-reset damage");
+            Check((await Command(a, "status")) is { Round: 2, Damage: 0, Repairs: 0, State: "Ready" }, "no resurrection of closed room or pre-reset damage");
             await Stop();
             await Task.Delay(15500);
             await Boot();

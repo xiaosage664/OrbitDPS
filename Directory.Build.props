@@ -4,6 +4,11 @@
 <FrameworkBase Condition="'$(FrameworkBase)'==''">net10.0</FrameworkBase>
 <ImplicitUsings>enable</ImplicitUsings>
 <Nullable>enable</Nullable>
+<DebugType>none</DebugType>
+<DebugSymbols>false</DebugSymbols>
+<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+<PublishRepositoryUrl>false</PublishRepositoryUrl>
+<EnableSourceLink>false</EnableSourceLink>
 <NuGetAudit>false</NuGetAudit>
 </PropertyGroup>
 </Project>

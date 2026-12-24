@@ -1,5 +1,5 @@
 <Window x:Class="App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Orbit · 舰队 DPS" Width="510" Height="616" MinWidth="464" MinHeight="360" WindowStyle="None" ResizeMode="CanResizeWithGrip" Topmost="True" Background="Transparent" Foreground="#E6EDF6" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" WindowStartupLocation="CenterScreen" AllowsTransparency="True">
+ Title="Orbit · 舰队 DPS" Width="510" Height="616" MinWidth="464" MinHeight="360" WindowStyle="None" ResizeMode="CanResizeWithGrip" Topmost="False" Background="Transparent" Foreground="#E6EDF6" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" WindowStartupLocation="CenterScreen" AllowsTransparency="True">
  <Window.Resources>
   <SolidColorBrush x:Key="Ice" Color="#8FC5FF"/>
   <SolidColorBrush x:Key="Dim" Color="#9DADC0"/>
@@ -99,7 +99,7 @@
     <StackPanel Orientation="Horizontal">
      <TextBlock Text="背景不透明度" VerticalAlignment="Center"/>
      <Slider Minimum="0.35" Maximum="1" x:Name="BackgroundLevel" Width="150" Margin="10,0" VerticalAlignment="Center" Value="1" SmallChange="0.05" ToolTip="{Binding Value,RelativeSource={RelativeSource Self},StringFormat={}{0:P0}}"/>
-     <Button Content="置顶 ✓" Click="PinClick"/>
+     <Button x:Name="WindowPin" Content="置顶" Click="PinClick"/>
     </StackPanel>
     <CheckBox x:Name="AutoSave" IsChecked="True" Foreground="#B5C7DA" Content="在本机保存战绩（含参榜角色名和伤害）" Margin="0,4"/>
   </StackPanel>
@@ -158,11 +158,19 @@
    </StackPanel>
   </ScrollViewer>
   <DockPanel x:Name="Panel" Visibility="Collapsed">
+   <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+    <TextBlock x:Name="Ping" DockPanel.Dock="Right" Foreground="{StaticResource Dim}" VerticalAlignment="Center" FontSize="12"
+      ToolTip="当前角色中最高的网络往返耗时估算，扣除服务端等待时间。不是榜单刷新时间。"/>
+    <StackPanel Orientation="Horizontal">
+     <Button x:Name="DamageTab" Content="伤害  DPS" Padding="14,5" Click="MetricClick"/>
+     <Button x:Name="RepairTab" Content="维修  RPS" Padding="14,5" Click="MetricClick" Margin="5,0,0,0" ToolTip="对其他舰船的远程维修，包含护盾、装甲及结构。排除受修、自修和建筑。"/>
+    </StackPanel>
+   </DockPanel>
    <Border x:Name="StatsSurface" DockPanel.Dock="Top" CornerRadius="9" Background="#192638" Padding="13,11" Margin="0,0,0,9">
     <Grid>
      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
      <StackPanel Margin="0,0,9,0">
-      <TextBlock Foreground="{StaticResource Dim}" Text="舰队 DPS · 30 秒" FontSize="12"/>
+      <TextBlock Foreground="{StaticResource Dim}" x:Name="FleetMetric" Text="舰队 DPS · 30 秒" FontSize="12"/>
       <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock x:Name="Total" FontSize="26" Foreground="{StaticResource Ice}" FontWeight="SemiBold"/></Viewbox>
      </StackPanel>
      <Border Grid.Column="1" BorderBrush="#35465F" BorderThickness="1,0,0,0" Padding="13,0,6,0">
@@ -222,12 +230,16 @@
      <Button x:Name="PinMine" Content="置顶自己" Click="PinMineClick" FontSize="11" Padding="6,3"
              VerticalAlignment="Center" Margin="0" Background="#2B405D" Foreground="#C5DDFF"
              ToolTip="将所有本机角色按累计伤害置顶，保留舰队名次"/>
-     <Viewbox Grid.Column="1" Margin="7,0,2,0" StretchDirection="DownOnly" HorizontalAlignment="Left">
+     <Button Grid.Column="1" x:Name="MiniMetric" Margin="4,0,1,0" Padding="2,0" Background="Transparent" Click="MetricClick" ToolTip="点击切换伤害 / 维修">
+      <Viewbox StretchDirection="DownOnly">
       <StackPanel Orientation="Horizontal">
        <Path x:Name="MiniLogo" Fill="{StaticResource Ice}" VerticalAlignment="Center" Margin="0,0,6,0" Data="M0,11 L5,0 9,0 4,11Z M6,11 L11,0 15,0 10,11Z"/>
-       <TextBlock Text="舰队 DPS" FontSize="12" Foreground="#C4D6E3" VerticalAlignment="Center" FontWeight="SemiBold"/>
+       <StackPanel>
+        <TextBlock x:Name="MiniMetricLabel" Text="舰队 DPS ⇄" FontSize="12" Foreground="#C4D6E3" FontWeight="SemiBold"/>
+        <TextBlock x:Name="MiniPing" Foreground="#AAC3DD" FontSize="10" HorizontalAlignment="Center"/>
+       </StackPanel>
       </StackPanel>
-     </Viewbox>
+     </Viewbox></Button>
      <Viewbox Grid.Column="2" StretchDirection="DownOnly" HorizontalAlignment="Right">
       <TextBlock x:Name="MiniTotal" FontSize="21" FontWeight="SemiBold" Foreground="{StaticResource Ice}"/>
      </Viewbox>
